@@ -80,7 +80,15 @@ class AiClientException implements Exception {
           sanitizedDetail: sanitizedDetail,
           providerErrorCode: providerErrorCode,
         );
-      case DioExceptionType.unknown:
+      default:
+        if (error.type.name.toLowerCase().contains('timeout')) {
+          return AiClientException(
+            type: AiErrorType.networkTimeout,
+            message: 'Request timed out. Check your connection or try again.',
+            providerErrorCode: providerErrorCode,
+            cause: error.type,
+          );
+        }
         final String fallbackMessage = sanitizedDetail ??
             'Unable to complete the request. Check your connection and try again.';
         return AiClientException(
