@@ -45,6 +45,7 @@ class AiClientException implements Exception {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
+      case DioExceptionType.transformTimeout:
         return AiClientException(
           type: AiErrorType.networkTimeout,
           message: 'Request timed out. Check your connection or try again.',
