@@ -1,0 +1,382 @@
+name: Build Android Release APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter (Stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Print Flutter toolchain info
+        run: flutter --version
+
+      - name: Generate Android scaffold if missing
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -d "android" ]; then
+            echo "Existing android/ directory found; skipping flutter create."
+            exit 0
+          fi
+
+          # Record checksums of critical project files to verify flutter create never alters them.
+          sha256sum lib/main.dart pubspec.yaml analysis_options.yaml > /tmp/byok_protected_files.sha256
+
+          had_widget_test=0
+          if [ -f "test/widget_test.dart" ]; then
+            had_widget_test=1
+          fi
+
+          flutter create . \
+            --platforms=android \
+            --org com.byokai.chat \
+            --project-name byok_ai_chat \
+            --no-pub
+
+          # Verify existing Dart entrypoint, dependencies, and lint rules are untouched.
+          sha256sum -c /tmp/byok_protected_files.sha256
+          rm -f /tmp/byok_protected_files.sha256
+
+          # Remove Flutter's default MyApp() stub test if it did not exist prior to scaffolding.
+          if [ "$had_widget_test" -eq 0 ] && [ -f "test/widget_test.dart" ]; then
+            rm -f test/widget_test.dart
+            echo "Removed auto-generated default test/widget_test.dart."
+          fi
+
+          test -f android/app/src/main/AndroidManifest.xml
+
+      - name: Patch AndroidManifest.xml and Gradle config
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          from typing import Optional
+
+          ANDROID_NS = "http://schemas.android.com/apk/res/android"
+          APP_LABEL = "BYOK AI Chat"
+          MIN_SDK_FLOOR = 23
+
+
+          def patch_android_manifest(manifest_path: Path) -> None:
+              if not manifest_path.is_file():
+                  raise FileNotFoundError(f"AndroidManifest.xml not found at {manifest_path}")
+
+              # Preserve every declared XML namespace prefix (including android and any tools/custom ns).
+              for _, (prefix, uri) in ET.iterparse(manifest_path, events=["start-ns"]):
+                  ET.register_namespace(prefix, uri)
+              ET.register_namespace("android", ANDROID_NS)
+
+              tree = ET.parse(manifest_path)
+              root = tree.getroot()
+
+              app = root.find("application")
+              if app is None:
+                  raise RuntimeError("<application> element not found in AndroidManifest.xml")
+
+              name_attr = f"{{{ANDROID_NS}}}name"
+              label_attr = f"{{{ANDROID_NS}}}label"
+              max_sdk_attr = f"{{{ANDROID_NS}}}maxSdkVersion"
+
+              # Set user-facing launcher label.
+              app.set(label_attr, APP_LABEL)
+
+              # Ensure required runtime permissions exist before <application>.
+              required_permissions = [
+                  ("android.permission.INTERNET", {}),
+                  ("android.permission.CAMERA", {}),
+                  ("android.permission.RECORD_AUDIO", {}),
+                  ("android.permission.READ_MEDIA_IMAGES", {}),
+                  ("android.permission.READ_EXTERNAL_STORAGE", {max_sdk_attr: "32"}),
+              ]
+
+              existing_perms = {
+                  el.get(name_attr): el for el in root.findall("uses-permission")
+              }
+              app_index = list(root).index(app)
+
+              for perm_name, extra_attrs in required_permissions:
+                  if perm_name in existing_perms:
+                      perm_el = existing_perms[perm_name]
+                      for attr_key, attr_val in extra_attrs.items():
+                          if perm_el.get(attr_key) is None:
+                              perm_el.set(attr_key, attr_val)
+                  else:
+                      attrs = {name_attr: perm_name, **extra_attrs}
+                      perm_el = ET.Element("uses-permission", attrs)
+                      root.insert(app_index, perm_el)
+                      app_index += 1
+
+              # Merge speech recognition query intent into existing <queries> (or create one).
+              speech_action = "android.speech.RecognitionService"
+              has_speech_query = any(
+                  action.get(name_attr) == speech_action
+                  for queries_el in root.findall("queries")
+                  for intent_el in queries_el.findall("intent")
+                  for action in intent_el.findall("action")
+              )
+
+              if not has_speech_query:
+                  queries_el = root.find("queries")
+                  if queries_el is None:
+                      queries_el = ET.SubElement(root, "queries")
+                  intent_el = ET.SubElement(queries_el, "intent")
+                  ET.SubElement(intent_el, "action", {name_attr: speech_action})
+
+              ET.indent(root, space="    ")
+              xml_text = (
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  + ET.tostring(root, encoding="unicode")
+                  + "\n"
+              )
+              manifest_path.write_text(xml_text, encoding="utf-8")
+              print(f"Patched {manifest_path}")
+
+
+          def find_block_bounds(
+              text: str,
+              header_pattern: str,
+              start: int = 0,
+              end: Optional[int] = None,
+          ):
+              """Return (open_brace_idx, close_brace_idx) for a Groovy/Kotlin brace block, or None."""
+              segment = text[start:end]
+              match = re.search(header_pattern, segment, re.MULTILINE)
+              if not match:
+                  return None
+
+              open_idx = start + match.end() - 1
+              depth = 0
+              i = open_idx
+              limit = len(text) if end is None else end
+              in_single = False
+              in_double = False
+              in_line_comment = False
+              in_block_comment = False
+
+              while i < limit:
+                  ch = text[i]
+                  nxt = text[i + 1] if i + 1 < limit else ""
+
+                  if in_line_comment:
+                      if ch == "\n":
+                          in_line_comment = False
+                  elif in_block_comment:
+                      if ch == "*" and nxt == "/":
+                          in_block_comment = False
+                          i += 1
+                  elif in_single:
+                      if ch == "\\":
+                          i += 1
+                      elif ch == "'":
+                          in_single = False
+                  elif in_double:
+                      if ch == "\\":
+                          i += 1
+                      elif ch == '"':
+                          in_double = False
+                  else:
+                      if ch == "/" and nxt == "/":
+                          in_line_comment = True
+                          i += 1
+                      elif ch == "/" and nxt == "*":
+                          in_block_comment = True
+                          i += 1
+                      elif ch == "'":
+                          in_single = True
+                      elif ch == '"':
+                          in_double = True
+                      elif ch == "{":
+                          depth += 1
+                      elif ch == "}":
+                          depth -= 1
+                          if depth == 0:
+                              return (open_idx, i)
+                  i += 1
+
+              return None
+
+
+          def patch_gradle_file(gradle_path: Path, is_kts: bool) -> None:
+              content = gradle_path.read_text(encoding="utf-8")
+
+              # Match minSdk / minSdkVersion declarations (assignment, method call, or Groovy space syntax).
+              min_sdk_line_pattern = re.compile(
+                  r"^(?P<indent>[ \t]*)(?P<key>minSdkVersion|minSdk)"
+                  r"(?P<body_and_comment>(?:\s*=|\s*\(|\s+)[^\r\n]+)$",
+                  re.MULTILINE,
+              )
+
+              def split_trailing_comment(expr: str) -> tuple[str, str]:
+                  m = re.search(r"([ \t]*//[^\r\n]*)$", expr)
+                  if m:
+                      return expr[: m.start()], m.group(1)
+                  return expr, ""
+
+              def already_enforces_floor(val: str) -> bool:
+                  m = re.fullmatch(
+                      r"(?:maxOf|Math\.max)\s*\(.*,\s*(\d+)\s*\)",
+                      val.strip(),
+                  )
+                  return bool(m and int(m.group(1)) >= MIN_SDK_FLOOR)
+
+              def patch_min_sdk_in_segment(segment: str) -> tuple[str, bool]:
+                  patched = False
+
+                  def replace_line(m: re.Match[str]) -> str:
+                      nonlocal patched
+                      patched = True
+                      indent = m.group("indent")
+                      key = m.group("key")
+                      body_raw, trail = split_trailing_comment(m.group("body_and_comment"))
+                      body = body_raw.strip()
+
+                      # Form 1: Call syntax, e.g. minSdkVersion(21) or minSdkVersion(flutter.minSdkVersion)
+                      if body.startswith("(") and body.endswith(")"):
+                          val = body[1:-1].strip()
+                          if re.fullmatch(r"\d+", val):
+                              return f"{indent}{key}({max(int(val), MIN_SDK_FLOOR)}){trail}"
+                          if already_enforces_floor(val):
+                              return m.group(0)
+                          if is_kts:
+                              return f"{indent}minSdk = maxOf({val}, {MIN_SDK_FLOOR}){trail}"
+                          return f"{indent}{key}(Math.max(({val}) as int, {MIN_SDK_FLOOR})){trail}"
+
+                      # Form 2: Assignment syntax, e.g. minSdk = flutter.minSdkVersion
+                      if body.startswith("="):
+                          val = body[1:].strip()
+                          if re.fullmatch(r"\d+", val):
+                              return f"{indent}{key} = {max(int(val), MIN_SDK_FLOOR)}{trail}"
+                          if already_enforces_floor(val):
+                              return m.group(0)
+                          if is_kts:
+                              return f"{indent}minSdk = maxOf({val}, {MIN_SDK_FLOOR}){trail}"
+                          if key == "minSdkVersion":
+                              return f"{indent}minSdkVersion Math.max(({val}) as int, {MIN_SDK_FLOOR}){trail}"
+                          return f"{indent}{key} = Math.max(({val}) as int, {MIN_SDK_FLOOR}){trail}"
+
+                      # Form 3: Groovy space syntax, e.g. minSdkVersion flutter.minSdkVersion
+                      val = body
+                      if re.fullmatch(r"\d+", val):
+                          return f"{indent}{key} {max(int(val), MIN_SDK_FLOOR)}{trail}"
+                      if already_enforces_floor(val):
+                          return m.group(0)
+                      if is_kts:
+                          return f"{indent}minSdk = maxOf({val}, {MIN_SDK_FLOOR}){trail}"
+                      return f"{indent}{key} Math.max(({val}) as int, {MIN_SDK_FLOOR}){trail}"
+
+                  updated = min_sdk_line_pattern.sub(replace_line, segment, count=1)
+                  return updated, patched
+
+              dc_bounds = find_block_bounds(content, r"\bdefaultConfig\s*\{")
+              if dc_bounds is not None:
+                  dc_body = content[dc_bounds[0] + 1 : dc_bounds[1]]
+                  new_dc_body, patched_min_sdk = patch_min_sdk_in_segment(dc_body)
+                  if patched_min_sdk:
+                      content = content[: dc_bounds[0] + 1] + new_dc_body + content[dc_bounds[1] :]
+                  else:
+                      insert_pos = dc_bounds[0] + 1
+                      content = (
+                          content[:insert_pos]
+                          + f"\n        minSdk = {MIN_SDK_FLOOR}"
+                          + content[insert_pos:]
+                      )
+              else:
+                  content, patched_min_sdk = patch_min_sdk_in_segment(content)
+                  if not patched_min_sdk:
+                      raise RuntimeError(
+                          f"Could not find minSdk or defaultConfig block in {gradle_path}"
+                      )
+
+              # Ensure release buildType has a signingConfig (falls back to debug key for direct install).
+              bt_bounds = find_block_bounds(content, r"\bbuildTypes\s*\{")
+              if bt_bounds is not None:
+                  rel_bounds = find_block_bounds(
+                      content,
+                      r"\b(?:release|getByName\(\s*\"release\"\s*\))\s*\{",
+                      start=bt_bounds[0] + 1,
+                      end=bt_bounds[1],
+                  )
+                  if rel_bounds is not None:
+                      rel_body = content[rel_bounds[0] + 1 : rel_bounds[1]]
+                      if not re.search(r"^[ \t]*signingConfig\b", rel_body, re.MULTILINE):
+                          signing_line = (
+                              '\n            signingConfig = signingConfigs.getByName("debug")'
+                              if is_kts
+                              else "\n            signingConfig = signingConfigs.debug"
+                          )
+                          insert_pos = rel_bounds[0] + 1
+                          content = content[:insert_pos] + signing_line + content[insert_pos:]
+                          print(f"Added debug signingConfig fallback to release block in {gradle_path}")
+                      else:
+                          print(f"Release signingConfig already present in {gradle_path}")
+
+              gradle_path.write_text(content, encoding="utf-8")
+              print(f"Patched {gradle_path} (minSdk >= {MIN_SDK_FLOOR})")
+
+
+          def main() -> int:
+              patch_android_manifest(Path("android/app/src/main/AndroidManifest.xml"))
+
+              kts_path = Path("android/app/build.gradle.kts")
+              groovy_path = Path("android/app/build.gradle")
+              if kts_path.is_file():
+                  patch_gradle_file(kts_path, is_kts=True)
+              elif groovy_path.is_file():
+                  patch_gradle_file(groovy_path, is_kts=False)
+              else:
+                  raise FileNotFoundError(
+                      "Neither android/app/build.gradle.kts nor android/app/build.gradle was found."
+                  )
+
+              return 0
+
+
+          sys.exit(main())
+          PY
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Run Flutter analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build universal release APK
+        run: flutter build apk --release
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: byok-ai-chat-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+          if-no-files-found: error
