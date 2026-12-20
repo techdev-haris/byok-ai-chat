@@ -187,6 +187,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     unawaited(context.push(AppRoutes.providers));
   }
 
+  void _openGetFreeKey() {
+    _closeDrawerIfOpen();
+    unawaited(context.push(AppRoutes.getFreeApiKey));
+  }
+
   void _openSettings() {
     _closeDrawerIfOpen();
     unawaited(context.push(AppRoutes.settings));
@@ -343,6 +348,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         onChatDeleted: _handleChatDeleted,
         onOpenProviders: _openProviders,
         onOpenSettings: _openSettings,
+        onOpenGetFreeKey: _openGetFreeKey,
       ),
       appBar: AppBar(
         titleSpacing: 4,
@@ -489,6 +495,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       if (!hasProviders) {
         return _NoProviderWelcomeView(
           onConfigureProvider: _openProviders,
+          onOpenGetFreeKey: _openGetFreeKey,
         );
       }
 
@@ -662,9 +669,13 @@ class _InlineErrorBanner extends StatelessWidget {
 }
 
 class _NoProviderWelcomeView extends StatelessWidget {
-  const _NoProviderWelcomeView({required this.onConfigureProvider});
+  const _NoProviderWelcomeView({
+    required this.onConfigureProvider,
+    required this.onOpenGetFreeKey,
+  });
 
   final VoidCallback onConfigureProvider;
+  final VoidCallback onOpenGetFreeKey;
 
   @override
   Widget build(BuildContext context) {
@@ -746,6 +757,15 @@ class _NoProviderWelcomeView extends StatelessWidget {
                     onPressed: onConfigureProvider,
                     icon: const Icon(Icons.hub_outlined),
                     label: const Text('Configure AI Provider'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: onOpenGetFreeKey,
+                    icon: const Icon(Icons.vpn_key_outlined),
+                    label: const Text('Get a free API key'),
                   ),
                 ),
               ],

@@ -13,6 +13,7 @@ class ProviderPreset {
     required this.description,
     required this.apiKeyHint,
     this.requiresApiKey = true,
+    this.isCustomTemplate = false,
   });
 
   final String id;
@@ -22,6 +23,7 @@ class ProviderPreset {
   final String description;
   final String apiKeyHint;
   final bool requiresApiKey;
+  final bool isCustomTemplate;
 
   @override
   bool operator ==(Object other) {
@@ -35,7 +37,8 @@ class ProviderPreset {
         other.apiFormat == apiFormat &&
         other.description == description &&
         other.apiKeyHint == apiKeyHint &&
-        other.requiresApiKey == requiresApiKey;
+        other.requiresApiKey == requiresApiKey &&
+        other.isCustomTemplate == isCustomTemplate;
   }
 
   @override
@@ -47,6 +50,7 @@ class ProviderPreset {
         description,
         apiKeyHint,
         requiresApiKey,
+        isCustomTemplate,
       );
 
   @override
@@ -56,29 +60,22 @@ class ProviderPreset {
         'name: $name, '
         'baseUrl: $baseUrl, '
         'apiFormat: ${apiFormat.name}, '
-        'requiresApiKey: $requiresApiKey'
+        'requiresApiKey: $requiresApiKey, '
+        'isCustomTemplate: $isCustomTemplate'
         ')';
   }
 }
 
 /// Curated provider presets used to prefill new provider forms.
 abstract final class ProviderPresets {
-  static const ProviderPreset openai = ProviderPreset(
-    id: 'openai',
-    name: 'OpenAI',
-    baseUrl: 'https://api.openai.com/v1',
-    apiFormat: ApiFormat.openaiCompatible,
-    description: 'Official OpenAI API (GPT-4o, GPT-4.1, o3, o4-mini)',
-    apiKeyHint: 'sk-...',
-  );
-
   static const ProviderPreset openRouter = ProviderPreset(
     id: 'openrouter',
     name: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiFormat: ApiFormat.openaiCompatible,
-    description: 'Unified OpenAI-compatible gateway across 100+ models',
+    description: 'OpenAI Chat Completions gateway with free and paid models',
     apiKeyHint: 'sk-or-v1-...',
+    requiresApiKey: true,
   );
 
   static const ProviderPreset gemini = ProviderPreset(
@@ -86,8 +83,9 @@ abstract final class ProviderPresets {
     name: 'Google Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     apiFormat: ApiFormat.gemini,
-    description: 'Google AI Studio / Gemini Developer API',
+    description: 'Google AI Studio / Gemini API (free tier available)',
     apiKeyHint: 'AIza...',
+    requiresApiKey: true,
   );
 
   static const ProviderPreset anthropic = ProviderPreset(
@@ -97,25 +95,38 @@ abstract final class ProviderPresets {
     apiFormat: ApiFormat.anthropic,
     description: 'Official Anthropic Messages API (Claude models)',
     apiKeyHint: 'sk-ant-...',
+    requiresApiKey: true,
   );
 
-  static const ProviderPreset localGateway = ProviderPreset(
-    id: 'local_gateway',
-    name: 'Local / Custom Gateway',
-    baseUrl: 'http://localhost:11434/v1',
+  static const ProviderPreset openai = ProviderPreset(
+    id: 'openai',
+    name: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    apiFormat: ApiFormat.openaiResponses,
+    description: 'Official OpenAI Responses API (GPT-4.1, GPT-4o, o3, o4-mini)',
+    apiKeyHint: 'sk-...',
+    requiresApiKey: true,
+  );
+
+  static const ProviderPreset custom = ProviderPreset(
+    id: 'custom',
+    name: 'Custom',
+    baseUrl: '',
     apiFormat: ApiFormat.openaiCompatible,
-    description: 'Self-hosted OpenAI-compatible server (Ollama, vLLM, LM Studio)',
+    description:
+        'Connect any custom gateway or self-hosted server (enter URL, API type, and model)',
     apiKeyHint: 'Optional for local servers',
     requiresApiKey: false,
+    isCustomTemplate: true,
   );
 
   /// All curated presets in display order.
   static const List<ProviderPreset> all = <ProviderPreset>[
-    openai,
     openRouter,
     gemini,
     anthropic,
-    localGateway,
+    openai,
+    custom,
   ];
 
   /// Finds a preset by [id], or returns `null` if no preset matches.

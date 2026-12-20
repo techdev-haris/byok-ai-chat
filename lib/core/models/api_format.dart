@@ -3,28 +3,32 @@ import '../database/database_schema.dart';
 /// Supported AI provider wire formats.
 enum ApiFormat {
   openaiCompatible,
-  gemini,
-  anthropic;
+  openaiResponses,
+  anthropic,
+  gemini;
 
   /// SQLite `providers.api_format` column value.
   String get dbValue => switch (this) {
         ApiFormat.openaiCompatible => DbApiFormatValues.openaiCompatible,
-        ApiFormat.gemini => DbApiFormatValues.gemini,
+        ApiFormat.openaiResponses => DbApiFormatValues.openaiResponses,
         ApiFormat.anthropic => DbApiFormatValues.anthropic,
+        ApiFormat.gemini => DbApiFormatValues.gemini,
       };
 
   /// Human-readable label shown in provider configuration screens.
   String get displayName => switch (this) {
-        ApiFormat.openaiCompatible => 'OpenAI-Compatible',
+        ApiFormat.openaiCompatible => 'OpenAI Chat Completions',
+        ApiFormat.openaiResponses => 'OpenAI Responses',
+        ApiFormat.anthropic => 'Anthropic Messages',
         ApiFormat.gemini => 'Google Gemini',
-        ApiFormat.anthropic => 'Anthropic',
       };
 
   /// Default API base URL suggested when configuring a provider.
   String get defaultBaseUrl => switch (this) {
         ApiFormat.openaiCompatible => 'https://api.openai.com/v1',
-        ApiFormat.gemini => 'https://generativelanguage.googleapis.com/v1beta',
+        ApiFormat.openaiResponses => 'https://api.openai.com/v1',
         ApiFormat.anthropic => 'https://api.anthropic.com/v1',
+        ApiFormat.gemini => 'https://generativelanguage.googleapis.com/v1beta',
       };
 
   /// Parses [value] into an [ApiFormat], or returns `null` if unrecognized.
@@ -33,10 +37,17 @@ enum ApiFormat {
       case DbApiFormatValues.openaiCompatible:
       case 'openai':
       case 'openai-compatible':
+      case 'chat_completions':
+      case 'openai_chat_completions':
         return ApiFormat.openaiCompatible;
+      case DbApiFormatValues.openaiResponses:
+      case 'responses':
+      case 'openai-responses':
+        return ApiFormat.openaiResponses;
       case DbApiFormatValues.gemini:
         return ApiFormat.gemini;
       case DbApiFormatValues.anthropic:
+      case 'anthropic_messages':
         return ApiFormat.anthropic;
       default:
         return null;

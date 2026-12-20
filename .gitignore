@@ -12,42 +12,62 @@ migrate_working_dir/
 # OS-generated files
 .DS_Store
 Thumbs.db
+desktop.ini
 Desktop.ini
 
-# IntelliJ / Android Studio
+# IDE & Editor files
+.idea/
+.vscode/
 *.iml
 *.ipr
 *.iws
-.idea/
 
-# Flutter / Dart / Pub
+# Flutter / Dart / Pub caches
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
 .pub-cache/
 .pub/
-build/
 coverage/
 doc/api/
 
-# Android build artifacts, local config & signing secrets
+# Build & release artifacts
+build/
+APK/
+dist/
+*.apk
+*.aab
+*.ap_
+*.ipa
+*.zip
+
+# Android build artifacts & local config
 android/.gradle/
 android/captures/
+local.properties
 android/local.properties
-android/key.properties
 android/**/GeneratedPluginRegistrant.java
 android/app/debug/
 android/app/profile/
 android/app/release/
-*.apk
-*.aab
-*.ap_
+
+# Keystore & signing files
 *.jks
 *.keystore
 *.p12
+*.pfx
+*.pem
+key.properties
+android/key.properties
+upload-keystore.*
 
-# Local environment secrets
+# API keys, secrets & environment files
 .env
 .env.*
 !.env.example
+*secrets*
+*.secret
+google-services.json
+GoogleService-Info.plist
+firebase_app_id_file.json

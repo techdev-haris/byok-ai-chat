@@ -16,7 +16,12 @@ import 'widgets/provider_card.dart';
 /// Main Custom API Provider Manager screen for viewing, testing, adding,
 /// editing, and removing BYOK AI providers.
 class ProviderListScreen extends ConsumerWidget {
-  const ProviderListScreen({super.key});
+  const ProviderListScreen({
+    super.key,
+    this.onOpenGetFreeKey,
+  });
+
+  final VoidCallback? onOpenGetFreeKey;
 
   Future<void> _openEditor(
     BuildContext context, {
@@ -59,6 +64,21 @@ class ProviderListScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('AI Providers'),
         actions: <Widget>[
+          if (onOpenGetFreeKey != null)
+            Tooltip(
+              message: 'Get a free API key',
+              child: TextButton.icon(
+                onPressed: onOpenGetFreeKey,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                ),
+                icon: const Icon(Icons.key_outlined, size: 18),
+                label: const Text('Free key'),
+              ),
+            ),
           if (hasProviders)
             IconButton(
               onPressed: () async {
@@ -87,6 +107,7 @@ class ProviderListScreen extends ConsumerWidget {
                 onAddProvider: () async {
                   await _openEditor(context);
                 },
+                onOpenGetFreeKey: onOpenGetFreeKey,
               );
             }
 
@@ -394,17 +415,20 @@ class _EmptyProvidersOnboarding extends StatelessWidget {
   const _EmptyProvidersOnboarding({
     required this.onSelectPreset,
     required this.onAddProvider,
+    this.onOpenGetFreeKey,
   });
 
   final ValueChanged<ProviderPreset> onSelectPreset;
   final VoidCallback onAddProvider;
+  final VoidCallback? onOpenGetFreeKey;
 
   IconData _presetIcon(ProviderPreset preset) {
     return switch (preset.id) {
-      'openai' => Icons.hub_outlined,
       'openrouter' => Icons.alt_route_outlined,
       'gemini' => Icons.auto_awesome_outlined,
       'anthropic' => Icons.psychology_outlined,
+      'openai' => Icons.bolt_outlined,
+      'custom' => Icons.tune_outlined,
       _ => Icons.dns_outlined,
     };
   }
@@ -489,6 +513,17 @@ class _EmptyProvidersOnboarding extends StatelessWidget {
                       label: const Text('Add Provider'),
                     ),
                   ),
+                  if (onOpenGetFreeKey != null) ...<Widget>[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: onOpenGetFreeKey,
+                        icon: const Icon(Icons.key_outlined),
+                        label: const Text('Get a free API key'),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

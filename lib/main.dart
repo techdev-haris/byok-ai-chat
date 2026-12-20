@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/ads/ads.dart';
 import 'core/database/app_database.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/theme.dart';
@@ -25,11 +28,29 @@ Future<void> main() async {
 }
 
 /// Root Material 3 application widget for BYOK Multimodal AI Chat.
-class ByokAiChatApp extends ConsumerWidget {
+class ByokAiChatApp extends ConsumerStatefulWidget {
   const ByokAiChatApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ByokAiChatApp> createState() => _ByokAiChatAppState();
+}
+
+class _ByokAiChatAppState extends ConsumerState<ByokAiChatApp> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      unawaited(
+        ref.read(appOpenAdManagerProvider).initializeAndShowOnceOnAppOpen(),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final GoRouter router = ref.watch(appRouterProvider);
     final ThemeMode themeMode = ref.watch(themeModeProvider);
 

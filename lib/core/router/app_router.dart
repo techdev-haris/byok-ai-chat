@@ -14,6 +14,7 @@ abstract final class AppRoutes {
   static const String providers = '/providers';
   static const String providerModels = '/providers/:providerId/models';
   static const String settings = '/settings';
+  static const String getFreeApiKey = '/get-free-api-key';
 
   /// Builds the concrete path for a provider's model catalog screen.
   static String providerModelsPath(String providerId) {
@@ -39,7 +40,11 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>(
           path: AppRoutes.providers,
           name: 'providers',
           builder: (BuildContext context, GoRouterState state) {
-            return const ProviderListScreen();
+            return ProviderListScreen(
+              onOpenGetFreeKey: () {
+                unawaited(context.push(AppRoutes.getFreeApiKey));
+              },
+            );
           },
         ),
         GoRoute(
@@ -58,8 +63,22 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>(
               onOpenProviders: () {
                 unawaited(context.push(AppRoutes.providers));
               },
+              onOpenGetFreeKey: () {
+                unawaited(context.push(AppRoutes.getFreeApiKey));
+              },
               onAllChatsCleared: () {
                 ref.read(chatControllerProvider.notifier).startNewChat();
+              },
+            );
+          },
+        ),
+        GoRoute(
+          path: AppRoutes.getFreeApiKey,
+          name: 'getFreeApiKey',
+          builder: (BuildContext context, GoRouterState state) {
+            return GetFreeApiKeyScreen(
+              onOpenProviders: () {
+                unawaited(context.push(AppRoutes.providers));
               },
             );
           },

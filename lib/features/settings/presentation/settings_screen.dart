@@ -9,6 +9,7 @@ import '../../../core/models/models.dart';
 import '../../../core/theme/theme.dart';
 import '../../history/domain/history_controller.dart';
 import '../../providers/providers.dart';
+import 'get_free_api_key_screen.dart';
 
 /// Application settings screen for theme selection, provider management
 /// navigation, BYOK security & privacy overview, and local data controls.
@@ -16,10 +17,12 @@ class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({
     super.key,
     this.onOpenProviders,
+    this.onOpenGetFreeKey,
     this.onAllChatsCleared,
   });
 
   final VoidCallback? onOpenProviders;
+  final VoidCallback? onOpenGetFreeKey;
   final VoidCallback? onAllChatsCleared;
 
   void _handleOpenProviders(BuildContext context) {
@@ -31,7 +34,26 @@ class SettingsScreen extends ConsumerWidget {
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (BuildContext routeContext) => const ProviderListScreen(),
+          builder: (BuildContext routeContext) => ProviderListScreen(
+            onOpenGetFreeKey: onOpenGetFreeKey,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _handleOpenGetFreeKey(BuildContext context) {
+    final VoidCallback? callback = onOpenGetFreeKey;
+    if (callback != null) {
+      callback();
+      return;
+    }
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext routeContext) => GetFreeApiKeyScreen(
+            onOpenProviders: () => _handleOpenProviders(routeContext),
+          ),
         ),
       ),
     );
@@ -218,27 +240,55 @@ class SettingsScreen extends ConsumerWidget {
             const SizedBox(height: 20),
             const _SectionLabel(title: 'AI Providers'),
             _SettingsCard(
-              child: ListTile(
-                leading: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  ListTile(
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.hub_outlined,
+                        color: colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    title: const Text('Manage AI Providers'),
+                    subtitle: Text(
+                      _buildProvidersSubtitle(providersAsync),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _handleOpenProviders(context),
                   ),
-                  child: Icon(
-                    Icons.hub_outlined,
-                    color: colorScheme.onPrimaryContainer,
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.vpn_key_outlined,
+                        color: colorScheme.onSecondaryContainer,
+                      ),
+                    ),
+                    title: const Text('Get a free API key'),
+                    subtitle: const Text(
+                      'Step-by-step setup for OpenRouter & Google AI Studio',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _handleOpenGetFreeKey(context),
                   ),
-                ),
-                title: const Text('Manage AI Providers'),
-                subtitle: Text(
-                  _buildProvidersSubtitle(providersAsync),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _handleOpenProviders(context),
+                ],
               ),
             ),
             const SizedBox(height: 20),
@@ -300,6 +350,16 @@ class SettingsScreen extends ConsumerWidget {
                           'Requests are sent directly from your device to '
                           'your configured AI provider endpoints with no '
                           'intermediary servers or analytics.',
+                    ),
+                    const SizedBox(height: 10),
+                    const _PrivacyBullet(
+                      icon: Icons.volunteer_activism_outlined,
+                      title: 'Minimal, non-intrusive ad support',
+                      description:
+                          'To keep the app free, a single App Open ad may '
+                          'appear once when launching the app—no banners, no '
+                          'interstitials during chat, and zero tracking of '
+                          'your API keys or conversations.',
                     ),
                   ],
                 ),

@@ -26,8 +26,11 @@ class ApiFormatBadge extends StatelessWidget {
 
     switch (format) {
       case ApiFormat.openaiCompatible:
-        icon = Icons.hub_outlined;
+        icon = Icons.chat_bubble_outline;
         tint = colorScheme.primary;
+      case ApiFormat.openaiResponses:
+        icon = Icons.bolt_outlined;
+        tint = isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
       case ApiFormat.gemini:
         icon = Icons.auto_awesome_outlined;
         tint = isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7);

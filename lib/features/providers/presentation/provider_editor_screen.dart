@@ -34,6 +34,7 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _baseUrlController;
   late final TextEditingController _apiKeyController;
+  late final TextEditingController _initialModelController;
 
   late ApiFormat _selectedFormat;
   ProviderPreset? _selectedPreset;
@@ -65,8 +66,12 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
       _isDefault = existing.provider.isDefault;
     } else if (preset != null) {
       _selectedPreset = preset;
-      _nameController = TextEditingController(text: preset.name);
-      _baseUrlController = TextEditingController(text: preset.baseUrl);
+      _nameController = TextEditingController(
+        text: preset.isCustomTemplate ? '' : preset.name,
+      );
+      _baseUrlController = TextEditingController(
+        text: preset.isCustomTemplate ? '' : preset.baseUrl,
+      );
       _selectedFormat = preset.apiFormat;
       _isDefault = false;
     } else {
@@ -77,6 +82,7 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
     }
 
     _apiKeyController = TextEditingController();
+    _initialModelController = TextEditingController();
   }
 
   @override
@@ -85,14 +91,20 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
     _nameController.dispose();
     _baseUrlController.dispose();
     _apiKeyController.dispose();
+    _initialModelController.dispose();
     super.dispose();
   }
 
   void _applyPreset(ProviderPreset preset) {
     setState(() {
       _selectedPreset = preset;
-      _nameController.text = preset.name;
-      _baseUrlController.text = preset.baseUrl;
+      if (preset.isCustomTemplate) {
+        _nameController.clear();
+        _baseUrlController.clear();
+      } else {
+        _nameController.text = preset.name;
+        _baseUrlController.text = preset.baseUrl;
+      }
       _selectedFormat = preset.apiFormat;
       _testResult = null;
       _errorMessage = null;
@@ -106,11 +118,13 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
 
     setState(() {
       _selectedFormat = nextFormat;
-      if (_selectedPreset != null && _selectedPreset!.apiFormat != nextFormat) {
+      if (_selectedPreset != null &&
+          !_selectedPreset!.isCustomTemplate &&
+          _selectedPreset!.apiFormat != nextFormat) {
         _selectedPreset = null;
       }
 
-      if (!_isEditing) {
+      if (!_isEditing && !(_selectedPreset?.isCustomTemplate ?? false)) {
         final String currentUrl = _normalizeUrl(_baseUrlController.text);
         final bool isEmptyOrFormatDefault = currentUrl.isEmpty ||
             ApiFormat.values.any(
@@ -241,6 +255,14 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
           apiKey: enteredApiKey.isEmpty ? null : enteredApiKey,
           isDefault: _isDefault,
         );
+        final String modelId = _initialModelController.text.trim();
+        if (modelId.isNotEmpty) {
+          await notifier.addCustomModel(
+            providerId: saved.id,
+            modelId: modelId,
+            supportsVision: true,
+          );
+        }
       }
 
       if (!mounted) {
@@ -346,6 +368,16 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
     return null;
   }
 
+  String? _validateInitialModelId(String? value) {
+    if (value == null || value.isEmpty) {
+      return null;
+    }
+    if (value.contains('\n') || value.contains('\r')) {
+      return 'Model ID cannot contain line breaks.';
+    }
+    return null;
+  }
+
   String _normalizeUrl(String value) {
     return value.trim().replaceAll(RegExp(r'/+$'), '');
   }
@@ -353,6 +385,7 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
   String _apiKeyHintForFormat(ApiFormat format) {
     return switch (format) {
       ApiFormat.openaiCompatible => 'sk-... (optional for local gateways)',
+      ApiFormat.openaiResponses => 'sk-...',
       ApiFormat.gemini => 'AIza...',
       ApiFormat.anthropic => 'sk-ant-...',
     };
@@ -360,10 +393,11 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
 
   IconData _presetIcon(ProviderPreset preset) {
     return switch (preset.id) {
-      'openai' => Icons.hub_outlined,
       'openrouter' => Icons.alt_route_outlined,
       'gemini' => Icons.auto_awesome_outlined,
       'anthropic' => Icons.psychology_outlined,
+      'openai' => Icons.bolt_outlined,
+      'custom' => Icons.tune_outlined,
       _ => Icons.dns_outlined,
     };
   }
@@ -537,7 +571,8 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
                 autocorrect: false,
                 enableSuggestions: false,
                 keyboardType: TextInputType.visiblePassword,
-                textInputAction: TextInputAction.done,
+                textInputAction:
+                    _isEditing ? TextInputAction.done : TextInputAction.next,
                 validator: _validateApiKey,
                 onChanged: (_) {
                   if (_testResult != null || _errorMessage != null) {
@@ -577,6 +612,31 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
                   ),
                 ),
               ),
+              if (!_isEditing) ...<Widget>[
+                const SizedBox(height: 20),
+                TextFormField(
+                  controller: _initialModelController,
+                  enabled: !_isSaving,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textInputAction: TextInputAction.done,
+                  validator: _validateInitialModelId,
+                  onChanged: (_) {
+                    if (_errorMessage != null) {
+                      setState(() => _errorMessage = null);
+                    }
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Initial Model ID (Optional)',
+                    hintText:
+                        'e.g. gpt-4.1-mini, gemini-2.5-flash, or custom model ID',
+                    helperText:
+                        'Adds this model immediately so you can start chatting without fetching.',
+                    helperMaxLines: 2,
+                    prefixIcon: Icon(Icons.memory_outlined),
+                  ),
+                ),
+              ],
               if (_isEditing && _hasExistingStoredKey) ...<Widget>[
                 const SizedBox(height: 8),
                 Container(
@@ -721,7 +781,8 @@ class _ApiFormatSelector extends StatelessWidget {
 
   IconData _iconForFormat(ApiFormat format) {
     return switch (format) {
-      ApiFormat.openaiCompatible => Icons.hub_outlined,
+      ApiFormat.openaiCompatible => Icons.chat_bubble_outline,
+      ApiFormat.openaiResponses => Icons.bolt_outlined,
       ApiFormat.gemini => Icons.auto_awesome_outlined,
       ApiFormat.anthropic => Icons.psychology_outlined,
     };
@@ -731,7 +792,7 @@ class _ApiFormatSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        if (constraints.maxWidth >= 480) {
+        if (constraints.maxWidth >= 760) {
           return SizedBox(
             width: double.infinity,
             child: SegmentedButton<ApiFormat>(

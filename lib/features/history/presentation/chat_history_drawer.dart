@@ -27,6 +27,7 @@ class ChatHistoryDrawer extends ConsumerStatefulWidget {
     required this.onChatDeleted,
     required this.onOpenProviders,
     required this.onOpenSettings,
+    this.onOpenGetFreeKey,
   });
 
   final String? activeChatId;
@@ -35,6 +36,7 @@ class ChatHistoryDrawer extends ConsumerStatefulWidget {
   final ValueChanged<String> onChatDeleted;
   final VoidCallback onOpenProviders;
   final VoidCallback onOpenSettings;
+  final VoidCallback? onOpenGetFreeKey;
 
   @override
   ConsumerState<ChatHistoryDrawer> createState() => _ChatHistoryDrawerState();
@@ -325,6 +327,12 @@ class _ChatHistoryDrawerState extends ConsumerState<ChatHistoryDrawer> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
+                  if (widget.onOpenGetFreeKey != null)
+                    ListTile(
+                      leading: const Icon(Icons.vpn_key_outlined),
+                      title: const Text('Get a free API key'),
+                      onTap: widget.onOpenGetFreeKey,
+                    ),
                   ListTile(
                     leading: const Icon(Icons.hub_outlined),
                     title: const Text('Manage AI Providers'),

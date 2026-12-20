@@ -23,6 +23,7 @@ abstract final class DbIndexes {
 /// Allowed values for `providers.api_format` enforced by SQLite `CHECK`.
 abstract final class DbApiFormatValues {
   static const String openaiCompatible = 'openai_compatible';
+  static const String openaiResponses = 'openai_responses';
   static const String gemini = 'gemini';
   static const String anthropic = 'anthropic';
 }
@@ -108,7 +109,7 @@ abstract final class DatabaseSchema {
   static const String databaseName = 'byok_ai_chat.db';
 
   /// Current SQLite schema version.
-  static const int databaseVersion = 1;
+  static const int databaseVersion = 2;
 
   /// DDL for creating the `providers` table.
   static const String createProvidersTable = '''
@@ -119,6 +120,7 @@ CREATE TABLE IF NOT EXISTS ${DbTables.providers} (
   ${ProviderColumns.apiFormat} TEXT NOT NULL CHECK(
     ${ProviderColumns.apiFormat} IN (
       '${DbApiFormatValues.openaiCompatible}',
+      '${DbApiFormatValues.openaiResponses}',
       '${DbApiFormatValues.gemini}',
       '${DbApiFormatValues.anthropic}'
     )
@@ -301,9 +303,11 @@ ON ${DbTables.messageImages} (
 
 /// Lifecycle creation and incremental schema migration coordinator.
 abstract final class DatabaseMigrations {
-  /// Incremental SQL statements keyed by target schema version (> 1).
+  /// Incremental SQL statements keyed by target schema version (> 2).
   static const Map<int, List<String>> _versionMigrations =
       <int, List<String>>{};
+
+  static const String _providersV2TempTable = '${DbTables.providers}_v2_new';
 
   /// Creates all tables and indexes for a new database inside a single [Batch].
   static Future<void> onCreate(Database db, int version) async {
@@ -336,24 +340,160 @@ abstract final class DatabaseMigrations {
       return;
     }
 
-    final Batch batch = db.batch();
-    bool hasStatements = false;
-
     for (int targetVersion = oldVersion + 1;
         targetVersion <= newVersion;
         targetVersion++) {
+      if (targetVersion == 2) {
+        await _migrateV1ToV2(db);
+        continue;
+      }
+
       final List<String>? statements = _versionMigrations[targetVersion];
       if (statements == null || statements.isEmpty) {
         continue;
       }
+
+      final Batch batch = db.batch();
       for (final String statement in statements) {
         batch.execute(statement);
-        hasStatements = true;
+      }
+      await batch.commit(noResult: true);
+    }
+  }
+
+  /// Migrates v1 -> v2 by rebuilding `providers` with the 4-format `CHECK`
+  /// constraint (`openai_compatible`, `openai_responses`, `gemini`, `anthropic`).
+  ///
+  /// Because `sqflite` runs `onUpgrade` inside an open transaction while
+  /// `PRAGMA foreign_keys = ON` is active, child rows referencing `providers`
+  /// are snapshotted, detached before `DROP TABLE`, and restored afterward so
+  /// the table swap never fails a foreign-key check and preserves 100% of
+  /// existing `provider_models` and `chats.provider_id` links.
+  static Future<void> _migrateV1ToV2(Database db) async {
+    final List<Map<String, Object?>> existingProviders = await db.query(
+      DbTables.providers,
+      columns: <String>[ProviderColumns.id],
+    );
+    final Set<String> existingProviderIds = <String>{};
+    for (final Map<String, Object?> row in existingProviders) {
+      final Object? id = row[ProviderColumns.id];
+      if (id is String) {
+        existingProviderIds.add(id);
       }
     }
 
-    if (hasStatements) {
-      await batch.commit(noResult: true);
+    final List<Map<String, Object?>> savedProviderModels = await db.query(
+      DbTables.providerModels,
+    );
+    final List<Map<String, Object?>> savedChatProviderLinks = await db.query(
+      DbTables.chats,
+      columns: <String>[ChatColumns.id, ChatColumns.providerId],
+      where: '${ChatColumns.providerId} IS NOT NULL',
+    );
+
+    await db.execute('DROP TABLE IF EXISTS $_providersV2TempTable');
+    await db.execute('''
+CREATE TABLE $_providersV2TempTable (
+  ${ProviderColumns.id} TEXT PRIMARY KEY,
+  ${ProviderColumns.name} TEXT NOT NULL,
+  ${ProviderColumns.baseUrl} TEXT NOT NULL,
+  ${ProviderColumns.apiFormat} TEXT NOT NULL CHECK(
+    ${ProviderColumns.apiFormat} IN (
+      '${DbApiFormatValues.openaiCompatible}',
+      '${DbApiFormatValues.openaiResponses}',
+      '${DbApiFormatValues.gemini}',
+      '${DbApiFormatValues.anthropic}'
+    )
+  ),
+  ${ProviderColumns.apiKeyRef} TEXT NOT NULL,
+  ${ProviderColumns.isDefault} INTEGER NOT NULL DEFAULT 0 CHECK(
+    ${ProviderColumns.isDefault} IN (0, 1)
+  ),
+  ${ProviderColumns.createdAt} INTEGER NOT NULL,
+  ${ProviderColumns.updatedAt} INTEGER NOT NULL
+)
+''');
+
+    await db.execute('''
+INSERT INTO $_providersV2TempTable (
+  ${ProviderColumns.id},
+  ${ProviderColumns.name},
+  ${ProviderColumns.baseUrl},
+  ${ProviderColumns.apiFormat},
+  ${ProviderColumns.apiKeyRef},
+  ${ProviderColumns.isDefault},
+  ${ProviderColumns.createdAt},
+  ${ProviderColumns.updatedAt}
+)
+SELECT
+  ${ProviderColumns.id},
+  ${ProviderColumns.name},
+  ${ProviderColumns.baseUrl},
+  ${ProviderColumns.apiFormat},
+  ${ProviderColumns.apiKeyRef},
+  ${ProviderColumns.isDefault},
+  ${ProviderColumns.createdAt},
+  ${ProviderColumns.updatedAt}
+FROM ${DbTables.providers}
+''');
+
+    // Detach child FK references explicitly before DROP TABLE so SQLite never
+    // raises FOREIGN KEY constraint failed under PRAGMA foreign_keys = ON.
+    if (savedProviderModels.isNotEmpty) {
+      await db.delete(DbTables.providerModels);
+    }
+    if (savedChatProviderLinks.isNotEmpty) {
+      await db.update(
+        DbTables.chats,
+        <String, Object?>{ChatColumns.providerId: null},
+        where: '${ChatColumns.providerId} IS NOT NULL',
+      );
+    }
+
+    await db.execute('DROP TABLE ${DbTables.providers}');
+    await db.execute(
+      'ALTER TABLE $_providersV2TempTable RENAME TO ${DbTables.providers}',
+    );
+
+    if (savedProviderModels.isEmpty && savedChatProviderLinks.isEmpty) {
+      return;
+    }
+
+    final Batch restoreBatch = db.batch();
+    bool hasRestoreOperations = false;
+
+    for (final Map<String, Object?> row in savedProviderModels) {
+      final Object? providerId = row[ProviderModelColumns.providerId];
+      if (providerId is String && existingProviderIds.contains(providerId)) {
+        restoreBatch.insert(
+          DbTables.providerModels,
+          Map<String, Object?>.of(row),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        hasRestoreOperations = true;
+      }
+    }
+
+    for (final Map<String, Object?> link in savedChatProviderLinks) {
+      final Object? chatId = link[ChatColumns.id];
+      final Object? providerId = link[ChatColumns.providerId];
+      if (chatId is String &&
+          providerId is String &&
+          existingProviderIds.contains(providerId)) {
+        restoreBatch.update(
+          DbTables.chats,
+          <String, Object?>{
+            ChatColumns.providerId: providerId,
+          },
+          where: '${ChatColumns.id} = ?',
+          whereArgs: <Object?>[chatId],
+        );
+        hasRestoreOperations = true;
+      }
+    }
+
+    if (hasRestoreOperations) {
+      await restoreBatch.commit(noResult: true);
     }
   }
 }

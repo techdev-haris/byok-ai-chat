@@ -1,4 +1,4 @@
-name: Build Android Release APK
+name: Build Android Release APK & AAB
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Release APK
+    name: Build Release APK & AAB
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -73,9 +73,13 @@ jobs:
 
       - name: Patch AndroidManifest.xml and Gradle config
         shell: bash
+        env:
+          # TODO: Replace with your real AdMob Android App ID or set repo secret ADMOB_ANDROID_APP_ID for public release
+          ADMOB_ANDROID_APP_ID: ${{ secrets.ADMOB_ANDROID_APP_ID || 'ca-app-pub-3940256099942544~3347511713' }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          import os
           import re
           import sys
           import xml.etree.ElementTree as ET
@@ -85,6 +89,9 @@ jobs:
           ANDROID_NS = "http://schemas.android.com/apk/res/android"
           APP_LABEL = "BYOK AI Chat"
           MIN_SDK_FLOOR = 23
+          ADMOB_META_NAME = "com.google.android.gms.ads.APPLICATION_ID"
+          # TODO: Replace with your real AdMob Android App ID or set repo secret ADMOB_ANDROID_APP_ID for public release
+          DEFAULT_TEST_ADMOB_APP_ID = "ca-app-pub-3940256099942544~3347511713"
 
 
           def patch_android_manifest(manifest_path: Path) -> None:
@@ -104,11 +111,38 @@ jobs:
                   raise RuntimeError("<application> element not found in AndroidManifest.xml")
 
               name_attr = f"{{{ANDROID_NS}}}name"
+              value_attr = f"{{{ANDROID_NS}}}value"
               label_attr = f"{{{ANDROID_NS}}}label"
               max_sdk_attr = f"{{{ANDROID_NS}}}maxSdkVersion"
+              scheme_attr = f"{{{ANDROID_NS}}}scheme"
 
               # Set user-facing launcher label.
               app.set(label_attr, APP_LABEL)
+
+              # Upsert AdMob APPLICATION_ID meta-data inside <application> so google_mobile_ads launches cleanly.
+              admob_app_id = (
+                  os.environ.get("ADMOB_ANDROID_APP_ID", "").strip()
+                  or DEFAULT_TEST_ADMOB_APP_ID
+              )
+              admob_meta = next(
+                  (
+                      el
+                      for el in app.findall("meta-data")
+                      if el.get(name_attr) == ADMOB_META_NAME
+                  ),
+                  None,
+              )
+              if admob_meta is not None:
+                  admob_meta.set(value_attr, admob_app_id)
+              else:
+                  ET.SubElement(
+                      app,
+                      "meta-data",
+                      {
+                          name_attr: ADMOB_META_NAME,
+                          value_attr: admob_app_id,
+                      },
+                  )
 
               # Ensure required runtime permissions exist before <application>.
               required_permissions = [
@@ -136,21 +170,33 @@ jobs:
                       root.insert(app_index, perm_el)
                       app_index += 1
 
-              # Merge speech recognition query intent into existing <queries> (or create one).
+              # Merge speech recognition and url_launcher HTTPS query intents into <queries>.
+              queries_el = root.find("queries")
+              if queries_el is None:
+                  queries_el = ET.SubElement(root, "queries")
+
               speech_action = "android.speech.RecognitionService"
               has_speech_query = any(
                   action.get(name_attr) == speech_action
-                  for queries_el in root.findall("queries")
-                  for intent_el in queries_el.findall("intent")
+                  for q_el in root.findall("queries")
+                  for intent_el in q_el.findall("intent")
                   for action in intent_el.findall("action")
               )
-
               if not has_speech_query:
-                  queries_el = root.find("queries")
-                  if queries_el is None:
-                      queries_el = ET.SubElement(root, "queries")
                   intent_el = ET.SubElement(queries_el, "intent")
                   ET.SubElement(intent_el, "action", {name_attr: speech_action})
+
+              view_action = "android.intent.action.VIEW"
+              has_https_view_query = any(
+                  any(a.get(name_attr) == view_action for a in intent_el.findall("action"))
+                  and any(d.get(scheme_attr) == "https" for d in intent_el.findall("data"))
+                  for q_el in root.findall("queries")
+                  for intent_el in q_el.findall("intent")
+              )
+              if not has_https_view_query:
+                  intent_el = ET.SubElement(queries_el, "intent")
+                  ET.SubElement(intent_el, "action", {name_attr: view_action})
+                  ET.SubElement(intent_el, "data", {scheme_attr: "https"})
 
               ET.indent(root, space="    ")
               xml_text = (
@@ -370,13 +416,27 @@ jobs:
       - name: Run Flutter analyze
         run: flutter analyze --no-fatal-infos
 
+      - name: Run Flutter tests
+        run: flutter test
+
       - name: Build universal release APK
         run: flutter build apk --release
+
+      - name: Build release Android App Bundle (AAB)
+        run: flutter build appbundle --release
 
       - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: byok-ai-chat-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload release AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: byok-ai-chat-release-aab
+          path: build/app/outputs/bundle/release/app-release.aab
           retention-days: 30
           if-no-files-found: error

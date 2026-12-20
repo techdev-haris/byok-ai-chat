@@ -44,8 +44,9 @@ abstract interface class AiClientService {
   });
 }
 
-/// [Dio]-backed implementation of [AiClientService] supporting OpenAI-compatible
-/// gateways, Google Gemini (`?alt=sse`), and Anthropic Messages streaming.
+/// [Dio]-backed implementation of [AiClientService] supporting OpenAI Chat
+/// Completions, OpenAI Responses, Google Gemini (`?alt=sse`), and Anthropic
+/// Messages streaming.
 class DioAiClientService implements AiClientService {
   const DioAiClientService({
     required Dio dio,
@@ -90,7 +91,10 @@ class DioAiClientService implements AiClientService {
     );
 
     final StringBuffer fullTextBuffer = StringBuffer();
+    String? finalTextFallback;
     String? finishReason;
+    String? incompleteReason;
+    bool hasReasoningActivity = false;
     AiTokenUsage? usage;
     int? anthropicInputTokens;
     int? anthropicOutputTokens;
@@ -150,8 +154,18 @@ class DioAiClientService implements AiClientService {
           yield AiStreamTokenEvent(text: chunk.textDelta!);
         }
 
+        if (chunk.finalTextFallback != null &&
+            chunk.finalTextFallback!.isNotEmpty) {
+          finalTextFallback = chunk.finalTextFallback;
+        }
+        if (chunk.hasReasoningActivity) {
+          hasReasoningActivity = true;
+        }
         if (chunk.finishReason != null) {
           finishReason = chunk.finishReason;
+        }
+        if (chunk.incompleteReason != null) {
+          incompleteReason = chunk.incompleteReason;
         }
         if (chunk.usage != null) {
           usage = chunk.usage;
@@ -168,6 +182,13 @@ class DioAiClientService implements AiClientService {
         }
       }
 
+      if (fullTextBuffer.isEmpty &&
+          finalTextFallback != null &&
+          finalTextFallback.isNotEmpty) {
+        fullTextBuffer.write(finalTextFallback);
+        yield AiStreamTokenEvent(text: finalTextFallback);
+      }
+
       if (usage == null &&
           (anthropicInputTokens != null || anthropicOutputTokens != null)) {
         final int prompt = anthropicInputTokens ?? 0;
@@ -179,8 +200,28 @@ class DioAiClientService implements AiClientService {
         );
       }
 
+      final String fullText = fullTextBuffer.toString();
+      if (fullText.trim().isEmpty) {
+        final String? emptyOutputError = _buildEmptyOutputErrorMessage(
+          finishReason: finishReason,
+          incompleteReason: incompleteReason,
+          hasReasoningActivity: hasReasoningActivity,
+          usage: usage,
+        );
+        if (emptyOutputError != null) {
+          yield AiStreamErrorEvent(
+            error: AiClientException(
+              type: AiErrorType.invalidResponse,
+              message: emptyOutputError,
+              providerErrorCode: incompleteReason ?? finishReason,
+            ),
+          );
+          return;
+        }
+      }
+
       yield AiStreamDoneEvent(
-        fullText: fullTextBuffer.toString(),
+        fullText: fullText,
         usage: usage,
         finishReason: finishReason,
       );
@@ -371,8 +412,10 @@ class DioAiClientService implements AiClientService {
     }
 
     final bool hasKey = resolved != null && resolved.isNotEmpty;
-    final bool requiresKey = provider.apiFormat == ApiFormat.gemini ||
-        provider.apiFormat == ApiFormat.anthropic;
+    final bool requiresKey = switch (provider.apiFormat) {
+      ApiFormat.openaiCompatible || ApiFormat.openaiResponses => false,
+      ApiFormat.gemini || ApiFormat.anthropic => true,
+    };
 
     if (requiresKey && !hasKey) {
       throw AiClientException(
@@ -383,6 +426,52 @@ class DioAiClientService implements AiClientService {
     }
 
     return hasKey ? resolved : null;
+  }
+
+  String? _buildEmptyOutputErrorMessage({
+    required String? finishReason,
+    required String? incompleteReason,
+    required bool hasReasoningActivity,
+    required AiTokenUsage? usage,
+  }) {
+    final String? normalizedIncomplete = incompleteReason?.trim().toLowerCase();
+    final String? normalizedFinish = finishReason?.trim().toLowerCase();
+
+    if (normalizedIncomplete == 'max_output_tokens' ||
+        normalizedFinish == 'length' ||
+        normalizedFinish == 'max_tokens' ||
+        normalizedFinish == 'max_output_tokens') {
+      return 'The reasoning model stopped with status "incomplete" '
+          '(max_output_tokens) before producing visible text. Try increasing '
+          'max output tokens, using a shorter prompt, or switching models.';
+    }
+
+    if (normalizedIncomplete == 'content_filter' ||
+        normalizedFinish == 'content_filter' ||
+        normalizedFinish == 'safety') {
+      return 'The model stopped with status "incomplete" (content_filter) '
+          'before returning any text.';
+    }
+
+    if (normalizedFinish == 'incomplete' || normalizedIncomplete != null) {
+      final String? rawReason = incompleteReason?.trim();
+      final String reasonSuffix = (rawReason != null &&
+              rawReason.isNotEmpty &&
+              normalizedIncomplete != 'incomplete')
+          ? ' ($rawReason)'
+          : '';
+      return 'The model returned an incomplete response with no visible '
+          'text$reasonSuffix. Reasoning models may exhaust their output '
+          'budget before answering — try again or switch models.';
+    }
+
+    if (hasReasoningActivity || (usage != null && usage.completionTokens > 0)) {
+      return 'The reasoning model finished without producing visible text. '
+          'Try increasing max output tokens, using a shorter prompt, or '
+          'switching models.';
+    }
+
+    return null;
   }
 
   Future<ExtractedProviderError> _extractDioError(DioException error) async {

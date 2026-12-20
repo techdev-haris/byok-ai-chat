@@ -10,8 +10,11 @@ import 'sse_transformer.dart';
 class ParsedSseChunk {
   const ParsedSseChunk({
     this.textDelta,
+    this.finalTextFallback,
     this.isDone = false,
     this.finishReason,
+    this.incompleteReason,
+    this.hasReasoningActivity = false,
     this.usage,
     this.partialInputTokens,
     this.partialOutputTokens,
@@ -22,8 +25,11 @@ class ParsedSseChunk {
   static const ParsedSseChunk empty = ParsedSseChunk();
 
   final String? textDelta;
+  final String? finalTextFallback;
   final bool isDone;
   final String? finishReason;
+  final String? incompleteReason;
+  final bool hasReasoningActivity;
   final AiTokenUsage? usage;
   final int? partialInputTokens;
   final int? partialOutputTokens;
@@ -47,7 +53,8 @@ class ExtractedProviderError {
 
 /// Pure, provider-agnostic mapper for normalizing endpoints, headers,
 /// multimodal JSON payloads, model catalogs, and SSE chunks across
-/// [ApiFormat.openaiCompatible], [ApiFormat.gemini], and [ApiFormat.anthropic].
+/// [ApiFormat.openaiCompatible], [ApiFormat.openaiResponses],
+/// [ApiFormat.gemini], and [ApiFormat.anthropic].
 class AiPayloadMapper {
   const AiPayloadMapper._();
 
@@ -84,6 +91,18 @@ class AiPayloadMapper {
           return base;
         }
         return '$base/chat/completions';
+      case ApiFormat.openaiResponses:
+        if (base.endsWith('/responses')) {
+          return base;
+        }
+        if (base.endsWith('/chat/completions')) {
+          final String root = base.substring(
+            0,
+            base.length - '/chat/completions'.length,
+          );
+          return '$root/responses';
+        }
+        return '$base/responses';
       case ApiFormat.gemini:
         final String cleanModel = normalizeGeminiModelId(modelId);
         return '$base/models/${Uri.encodeComponent(cleanModel)}'
@@ -105,6 +124,25 @@ class AiPayloadMapper {
       case ApiFormat.openaiCompatible:
         if (base.endsWith('/models')) {
           return base;
+        }
+        if (base.endsWith('/chat/completions')) {
+          final String root = base.substring(
+            0,
+            base.length - '/chat/completions'.length,
+          );
+          return '$root/models';
+        }
+        return '$base/models';
+      case ApiFormat.openaiResponses:
+        if (base.endsWith('/models')) {
+          return base;
+        }
+        if (base.endsWith('/responses')) {
+          final String root = base.substring(
+            0,
+            base.length - '/responses'.length,
+          );
+          return '$root/models';
         }
         if (base.endsWith('/chat/completions')) {
           final String root = base.substring(
@@ -151,6 +189,7 @@ class AiPayloadMapper {
 
     switch (format) {
       case ApiFormat.openaiCompatible:
+      case ApiFormat.openaiResponses:
         if (normalizedKey != null) {
           headers['Authorization'] = 'Bearer $normalizedKey';
         }
@@ -176,6 +215,8 @@ class AiPayloadMapper {
     switch (format) {
       case ApiFormat.openaiCompatible:
         return _buildOpenAiRequestBody(request);
+      case ApiFormat.openaiResponses:
+        return _buildOpenAiResponsesRequestBody(request);
       case ApiFormat.gemini:
         return _buildGeminiRequestBody(request);
       case ApiFormat.anthropic:
@@ -196,6 +237,8 @@ class AiPayloadMapper {
     switch (format) {
       case ApiFormat.openaiCompatible:
         return _parseOpenAiSseData(trimmedData);
+      case ApiFormat.openaiResponses:
+        return _parseOpenAiResponsesSseEvent(event.event, trimmedData);
       case ApiFormat.gemini:
         return _parseGeminiSseData(trimmedData);
       case ApiFormat.anthropic:
@@ -214,7 +257,9 @@ class AiPayloadMapper {
     final Object? decoded = _decodeIfString(responseData);
 
     final List<AiModel> parsed = switch (format) {
-      ApiFormat.openaiCompatible => _parseOpenAiModels(
+      ApiFormat.openaiCompatible ||
+      ApiFormat.openaiResponses =>
+        _parseOpenAiModels(
           providerId: providerId,
           decoded: decoded,
           timestamp: timestamp,
@@ -377,6 +422,73 @@ class AiPayloadMapper {
     final List<String>? stopSequences = request.stopSequences;
     if (stopSequences != null && stopSequences.isNotEmpty) {
       body['stop'] = stopSequences;
+    }
+
+    return body;
+  }
+
+  static Map<String, dynamic> _buildOpenAiResponsesRequestBody(
+    AiChatRequest request,
+  ) {
+    final String? combinedSystem = _collectSystemPrompt(request);
+    final List<Map<String, dynamic>> input = <Map<String, dynamic>>[];
+
+    for (final AiChatMessageInput msg in request.messages) {
+      if (msg.role == MessageRole.system) {
+        continue;
+      }
+
+      if (msg.role == MessageRole.assistant) {
+        input.add(<String, dynamic>{
+          'role': 'assistant',
+          'content': msg.text,
+        });
+        continue;
+      }
+
+      if (msg.images.isEmpty) {
+        input.add(<String, dynamic>{
+          'role': 'user',
+          'content': msg.text,
+        });
+      } else {
+        final List<Map<String, dynamic>> contentParts =
+            <Map<String, dynamic>>[];
+        if (msg.text.isNotEmpty) {
+          contentParts.add(<String, dynamic>{
+            'type': 'input_text',
+            'text': msg.text,
+          });
+        }
+        for (final AiImageAttachment image in msg.images) {
+          contentParts.add(<String, dynamic>{
+            'type': 'input_image',
+            'image_url': image.dataUri,
+            'detail': image.detail ?? 'auto',
+          });
+        }
+        input.add(<String, dynamic>{
+          'role': 'user',
+          'content': contentParts,
+        });
+      }
+    }
+
+    final Map<String, dynamic> body = <String, dynamic>{
+      'model': request.modelId,
+      'input': input,
+      'temperature': request.temperature,
+      'stream': true,
+    };
+
+    if (combinedSystem != null && combinedSystem.isNotEmpty) {
+      body['instructions'] = combinedSystem;
+    }
+    if (request.maxTokens != null) {
+      body['max_output_tokens'] = request.maxTokens;
+    }
+    if (request.topP != null) {
+      body['top_p'] = request.topP;
     }
 
     return body;
@@ -596,7 +708,7 @@ class AiPayloadMapper {
       return ParsedSseChunk.empty;
     }
 
-    if (json.containsKey('error')) {
+    if (json['error'] != null) {
       final ExtractedProviderError error = _extractErrorFromMap(json);
       return ParsedSseChunk(
         errorMessage: error.message ?? 'Provider stream error.',
@@ -606,6 +718,7 @@ class AiPayloadMapper {
 
     String? textDelta;
     String? finishReason;
+    bool hasReasoningActivity = false;
 
     final Object? choicesRaw = json['choices'];
     if (choicesRaw is List<dynamic> && choicesRaw.isNotEmpty) {
@@ -616,6 +729,11 @@ class AiPayloadMapper {
           final Object? contentRaw = deltaRaw['content'];
           if (contentRaw is String && contentRaw.isNotEmpty) {
             textDelta = contentRaw;
+          }
+          final Object? reasoningRaw =
+              deltaRaw['reasoning_content'] ?? deltaRaw['reasoning'];
+          if (reasoningRaw is String && reasoningRaw.isNotEmpty) {
+            hasReasoningActivity = true;
           }
         }
         final Object? finishRaw = firstChoice['finish_reason'];
@@ -640,13 +758,282 @@ class AiPayloadMapper {
           totalTokens: total ?? (p + c),
         );
       }
+      final Object? completionDetails = usageRaw['completion_tokens_details'];
+      if (completionDetails is Map<String, dynamic>) {
+        final int? reasoningTokens =
+            _asInt(completionDetails['reasoning_tokens']);
+        if (reasoningTokens != null && reasoningTokens > 0) {
+          hasReasoningActivity = true;
+        }
+      }
     }
 
     return ParsedSseChunk(
       textDelta: textDelta,
       finishReason: finishReason,
+      hasReasoningActivity: hasReasoningActivity,
       usage: usage,
     );
+  }
+
+  static ParsedSseChunk _parseOpenAiResponsesSseEvent(
+    String? eventName,
+    String data,
+  ) {
+    if (data == '[DONE]') {
+      return const ParsedSseChunk(isDone: true);
+    }
+
+    final Map<String, dynamic>? json = _tryDecodeMap(data);
+    if (json == null) {
+      return ParsedSseChunk.empty;
+    }
+
+    final String? type =
+        _asNonEmptyString(json['type']) ?? _asNonEmptyString(eventName);
+
+    if (type != 'response.failed' &&
+        type != 'error' &&
+        json['error'] != null) {
+      final ExtractedProviderError error = _extractErrorFromMap(json);
+      return ParsedSseChunk(
+        errorMessage: error.message ?? 'OpenAI Responses stream error.',
+        errorCode: error.code,
+      );
+    }
+
+    switch (type) {
+      case 'response.output_text.delta':
+        final Object? deltaRaw = json['delta'];
+        if (deltaRaw is String && deltaRaw.isNotEmpty) {
+          return ParsedSseChunk(textDelta: deltaRaw);
+        }
+        if (deltaRaw is Map<String, dynamic>) {
+          final Object? textRaw = deltaRaw['text'];
+          if (textRaw is String && textRaw.isNotEmpty) {
+            return ParsedSseChunk(textDelta: textRaw);
+          }
+        }
+        return ParsedSseChunk.empty;
+
+      case 'response.output_text.done':
+        final Object? textRaw = json['text'];
+        if (textRaw is String && textRaw.isNotEmpty) {
+          return ParsedSseChunk(finalTextFallback: textRaw);
+        }
+        return ParsedSseChunk.empty;
+
+      case 'response.refusal.delta':
+        final Object? deltaRaw = json['delta'];
+        if (deltaRaw is String && deltaRaw.isNotEmpty) {
+          return ParsedSseChunk(textDelta: deltaRaw);
+        }
+        return ParsedSseChunk.empty;
+
+      case 'response.refusal.done':
+        final Object? refusalRaw = json['refusal'];
+        if (refusalRaw is String && refusalRaw.isNotEmpty) {
+          return ParsedSseChunk(finalTextFallback: refusalRaw);
+        }
+        return ParsedSseChunk.empty;
+
+      case 'response.completed':
+        final Object? responseRaw = json['response'];
+        final Map<String, dynamic>? response =
+            responseRaw is Map<String, dynamic> ? responseRaw : null;
+
+        if (response != null && response['error'] != null) {
+          final ExtractedProviderError error = _extractErrorFromMap(response);
+          return ParsedSseChunk(
+            errorMessage: error.message ?? 'OpenAI Responses stream error.',
+            errorCode: error.code,
+          );
+        }
+
+        final String? status = _asNonEmptyString(response?['status']);
+        final String? extractedIncomplete =
+            _extractResponsesIncompleteReason(response);
+        final bool isIncomplete =
+            status == 'incomplete' || extractedIncomplete != null;
+
+        final AiTokenUsage? usage =
+            _extractResponsesUsage(response?['usage'] ?? json['usage']);
+        final String? fallbackText = _extractResponsesOutputText(response);
+        final bool hasReasoning = _responsesHasReasoningOutput(response);
+
+        return ParsedSseChunk(
+          isDone: true,
+          finishReason: isIncomplete ? 'incomplete' : (status ?? 'completed'),
+          incompleteReason:
+              isIncomplete ? (extractedIncomplete ?? 'incomplete') : null,
+          hasReasoningActivity: hasReasoning,
+          usage: usage,
+          finalTextFallback: fallbackText,
+        );
+
+      case 'response.incomplete':
+        final Object? responseRaw = json['response'];
+        final Map<String, dynamic>? response =
+            responseRaw is Map<String, dynamic> ? responseRaw : null;
+
+        final String reason =
+            _extractResponsesIncompleteReason(response) ?? 'incomplete';
+        final AiTokenUsage? usage =
+            _extractResponsesUsage(response?['usage'] ?? json['usage']);
+        final String? fallbackText = _extractResponsesOutputText(response);
+        final bool hasReasoning = _responsesHasReasoningOutput(response);
+
+        return ParsedSseChunk(
+          isDone: true,
+          finishReason: 'incomplete',
+          incompleteReason: reason,
+          hasReasoningActivity: hasReasoning,
+          usage: usage,
+          finalTextFallback: fallbackText,
+        );
+
+      case 'response.failed':
+      case 'error':
+        ExtractedProviderError error = ExtractedProviderError.empty;
+        final Object? responseRaw = json['response'];
+        if (responseRaw is Map<String, dynamic> &&
+            responseRaw['error'] != null) {
+          error = _extractErrorFromMap(responseRaw);
+        }
+        if (error.message == null && error.code == null) {
+          error = _extractErrorFromMap(json);
+        }
+        return ParsedSseChunk(
+          errorMessage: error.message ?? 'OpenAI Responses stream error.',
+          errorCode: error.code,
+        );
+
+      case 'response.output_item.added':
+      case 'response.output_item.done':
+        final Object? itemRaw = json['item'];
+        if (itemRaw is Map<String, dynamic> &&
+            _asNonEmptyString(itemRaw['type']) == 'reasoning') {
+          return const ParsedSseChunk(hasReasoningActivity: true);
+        }
+        return ParsedSseChunk.empty;
+
+      default:
+        if (type != null && type.startsWith('response.reasoning')) {
+          return const ParsedSseChunk(hasReasoningActivity: true);
+        }
+        return ParsedSseChunk.empty;
+    }
+  }
+
+  static AiTokenUsage? _extractResponsesUsage(Object? usageRaw) {
+    if (usageRaw is! Map<String, dynamic>) {
+      return null;
+    }
+    final int? input =
+        _asInt(usageRaw['input_tokens']) ?? _asInt(usageRaw['prompt_tokens']);
+    final int? output = _asInt(usageRaw['output_tokens']) ??
+        _asInt(usageRaw['completion_tokens']);
+    final int? total = _asInt(usageRaw['total_tokens']);
+    if (input == null && output == null && total == null) {
+      return null;
+    }
+    final int p = input ?? 0;
+    final int c = output ?? 0;
+    return AiTokenUsage(
+      promptTokens: p,
+      completionTokens: c,
+      totalTokens: total ?? (p + c),
+    );
+  }
+
+  static String? _extractResponsesIncompleteReason(
+    Map<String, dynamic>? response,
+  ) {
+    if (response == null) {
+      return null;
+    }
+    final Object? details = response['incomplete_details'];
+    if (details is Map<String, dynamic>) {
+      return _asNonEmptyString(details['reason']);
+    }
+    if (details is String) {
+      return _asNonEmptyString(details);
+    }
+    return null;
+  }
+
+  static String? _extractResponsesOutputText(Map<String, dynamic>? response) {
+    if (response == null) {
+      return null;
+    }
+    final StringBuffer buffer = StringBuffer();
+    final Object? outputRaw = response['output'];
+    if (outputRaw is List<dynamic>) {
+      for (final Object? item in outputRaw) {
+        if (item is! Map<String, dynamic>) {
+          continue;
+        }
+        if (_asNonEmptyString(item['type']) == 'reasoning') {
+          continue;
+        }
+        final Object? contentRaw = item['content'];
+        if (contentRaw is List<dynamic>) {
+          for (final Object? part in contentRaw) {
+            if (part is! Map<String, dynamic>) {
+              continue;
+            }
+            final String? partType = _asNonEmptyString(part['type']);
+            if (partType == 'output_text' || partType == 'text') {
+              final Object? text = part['text'];
+              if (text is String && text.isNotEmpty) {
+                buffer.write(text);
+              }
+            } else if (partType == 'refusal') {
+              final Object? refusal = part['refusal'];
+              if (refusal is String && refusal.isNotEmpty) {
+                buffer.write(refusal);
+              }
+            }
+          }
+        } else if (contentRaw is String && contentRaw.isNotEmpty) {
+          buffer.write(contentRaw);
+        }
+      }
+    }
+    if (buffer.isNotEmpty) {
+      return buffer.toString();
+    }
+    final Object? outputText = response['output_text'];
+    if (outputText is String && outputText.isNotEmpty) {
+      return outputText;
+    }
+    return null;
+  }
+
+  static bool _responsesHasReasoningOutput(Map<String, dynamic>? response) {
+    if (response == null) {
+      return false;
+    }
+    final Object? outputRaw = response['output'];
+    if (outputRaw is List<dynamic>) {
+      for (final Object? item in outputRaw) {
+        if (item is Map<String, dynamic> &&
+            _asNonEmptyString(item['type']) == 'reasoning') {
+          return true;
+        }
+      }
+    }
+    final Object? usageRaw = response['usage'];
+    if (usageRaw is Map<String, dynamic>) {
+      final Object? outputDetails = usageRaw['output_tokens_details'];
+      if (outputDetails is Map<String, dynamic>) {
+        final int? reasoningTokens = _asInt(outputDetails['reasoning_tokens']);
+        if (reasoningTokens != null && reasoningTokens > 0) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   static ParsedSseChunk _parseGeminiSseData(String data) {
@@ -749,11 +1136,15 @@ class AiPayloadMapper {
 
       case 'content_block_delta':
         final Object? deltaRaw = json['delta'];
-        if (deltaRaw is Map<String, dynamic> &&
-            deltaRaw['type'] == 'text_delta') {
-          final Object? text = deltaRaw['text'];
-          if (text is String && text.isNotEmpty) {
-            return ParsedSseChunk(textDelta: text);
+        if (deltaRaw is Map<String, dynamic>) {
+          final Object? deltaType = deltaRaw['type'];
+          if (deltaType == 'text_delta') {
+            final Object? text = deltaRaw['text'];
+            if (text is String && text.isNotEmpty) {
+              return ParsedSseChunk(textDelta: text);
+            }
+          } else if (deltaType == 'thinking_delta') {
+            return const ParsedSseChunk(hasReasoningActivity: true);
           }
         }
         return ParsedSseChunk.empty;
