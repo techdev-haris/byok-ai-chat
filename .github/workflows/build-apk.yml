@@ -427,8 +427,14 @@ jobs:
           tree = ET.parse(manifest_path)
           root = tree.getroot()
 
-          startup_provider = root.find(
-              f"provider[@android:name='androidx.startup.InitializationProvider']"
+          startup_provider = next(
+              (
+                  el
+                  for el in root.findall("provider")
+                  if el.get(f"{{{ANDROID_NS}}}name")
+                  == "androidx.startup.InitializationProvider"
+              ),
+              None,
           )
           if startup_provider is None:
               print("androidx.startup.InitializationProvider not found; skipping.")
