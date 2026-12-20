@@ -40,7 +40,21 @@ abstract final class AppConfig {
   /// empty, still a `REPLACE_WITH_...` placeholder, or does not start with
   /// `ca-app-pub-`.
   static String get androidAppOpenAdUnitId {
-    final String candidate = productionAndroidAppOpenAdUnitId.trim();
+    return resolveAndroidAppOpenAdUnitId(
+      useTestAds: useTestAds,
+      productionAdUnitId: productionAndroidAppOpenAdUnitId,
+    );
+  }
+
+  /// Resolves the Android App Open ad unit ID for the supplied [useTestAds]
+  /// flag and [productionAdUnitId], always falling back to
+  /// [testAndroidAppOpenAdUnitId] if test mode is enabled or the production ID
+  /// is missing/invalid.
+  static String resolveAndroidAppOpenAdUnitId({
+    required bool useTestAds,
+    required String productionAdUnitId,
+  }) {
+    final String candidate = productionAdUnitId.trim();
     if (useTestAds ||
         candidate.isEmpty ||
         candidate.startsWith('REPLACE_WITH_') ||

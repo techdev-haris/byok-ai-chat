@@ -4,12 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 class _FakeAppOpenAd extends Fake implements AppOpenAd {
-  _FakeAppOpenAd({
-    this.adUnitId = AppConfig.testAndroidAppOpenAdUnitId,
-  });
-
   @override
-  final String adUnitId;
+  String get adUnitId => AppConfig.testAndroidAppOpenAdUnitId;
 
   @override
   FullScreenContentCallback<AppOpenAd>? fullScreenContentCallback;
@@ -262,6 +258,20 @@ void main() {
         expect(
           AppConfig.androidAppOpenAdUnitId,
           'ca-app-pub-3940256099942544/9257395921',
+        );
+        expect(
+          AppConfig.resolveAndroidAppOpenAdUnitId(
+            useTestAds: false,
+            productionAdUnitId: 'REPLACE_WITH_YOUR_ADMOB_APP_OPEN_AD_UNIT_ID',
+          ),
+          AppConfig.testAndroidAppOpenAdUnitId,
+        );
+        expect(
+          AppConfig.resolveAndroidAppOpenAdUnitId(
+            useTestAds: false,
+            productionAdUnitId: 'ca-app-pub-1234567890123456/0987654321',
+          ),
+          'ca-app-pub-1234567890123456/0987654321',
         );
       },
     );

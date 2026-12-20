@@ -141,7 +141,7 @@ ResponseBody _sseResponse(List<String> chunks) {
 
 ResponseBody _jsonResponse(
   Map<String, dynamic> payload, {
-  int statusCode = 200,
+  required int statusCode,
 }) {
   return ResponseBody.fromString(
     jsonEncode(payload),

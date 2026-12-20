@@ -25,13 +25,11 @@ class ProviderListScreen extends ConsumerWidget {
 
   Future<void> _openEditor(
     BuildContext context, {
-    ProviderWithModels? existingProvider,
     ProviderPreset? initialPreset,
   }) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (BuildContext routeContext) => ProviderEditorScreen(
-          existingProvider: existingProvider,
           initialPreset: initialPreset,
         ),
       ),
