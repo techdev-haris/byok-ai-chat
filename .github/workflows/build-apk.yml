@@ -437,22 +437,37 @@ jobs:
               None,
           )
           if startup_provider is None:
-              print("androidx.startup.InitializationProvider not found; skipping.")
-          else:
-              removed = False
-              for meta in list(startup_provider):
-                  if (
-                      meta.tag.endswith("meta-data")
-                      and meta.get(f"{{{ANDROID_NS}}}name")
-                      == "androidx.work.WorkManagerInitializer"
-                  ):
-                      startup_provider.remove(meta)
-                      removed = True
-              print(
-                  "Removed WorkManagerInitializer from androidx.startup provider."
-                  if removed
-                  else "WorkManagerInitializer meta-data not found; nothing to remove."
+              startup_provider = ET.Element(
+                  "provider",
+                  {
+                      f"{{{ANDROID_NS}}}name": "androidx.startup.InitializationProvider",
+                      f"{{{ANDROID_NS}}}authorities": "${applicationId}.androidx-startup",
+                      f"{{{ANDROID_NS}}}exported": "false",
+                      f"{{{TOOLS_NS}}}node": "merge",
+                  },
               )
+              root.append(startup_provider)
+              print("Added androidx.startup.InitializationProvider for WorkManager removal.")
+          else:
+              print("Found existing androidx.startup.InitializationProvider.")
+
+          for meta in list(startup_provider):
+              if (
+                  meta.tag.endswith("meta-data")
+                  and meta.get(f"{{{ANDROID_NS}}}name")
+                  == "androidx.work.WorkManagerInitializer"
+              ):
+                  startup_provider.remove(meta)
+
+          ET.SubElement(
+              startup_provider,
+              "meta-data",
+              {
+                  f"{{{ANDROID_NS}}}name": "androidx.work.WorkManagerInitializer",
+                  f"{{{TOOLS_NS}}}node": "remove",
+              },
+          )
+          print("Added manifest merger rule to remove WorkManagerInitializer.")
 
           ET.indent(root, space="    ")
           manifest_path.write_text(
