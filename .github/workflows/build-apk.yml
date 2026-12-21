@@ -386,6 +386,23 @@ jobs:
                       else:
                           print(f"Release signingConfig already present in {gradle_path}")
 
+              # Exclude androidx.work modules to prevent WorkManagerInitializer
+              # from being included in the merged manifest and crashing at startup.
+              work_exclude = (
+                  '\nconfigurations.all {\n'
+                  '    exclude(group = "androidx.work", module = "work-runtime")\n'
+                  '    exclude(group = "androidx.work", module = "work-runtime-ktx")\n'
+                  '}\n'
+                  if is_kts
+                  else '\nconfigurations.all {\n'
+                  '    exclude group: \'androidx.work\', module: \'work-runtime\'\n'
+                  '    exclude group: \'androidx.work\', module: \'work-runtime-ktx\'\n'
+                  '}\n'
+              )
+              if "androidx.work" not in content:
+                  content = content.rstrip() + work_exclude
+                  print(f"Added androidx.work exclusion to {gradle_path}")
+
               gradle_path.write_text(content, encoding="utf-8")
               print(f"Patched {gradle_path} (minSdk >= {MIN_SDK_FLOOR})")
 
@@ -410,7 +427,7 @@ jobs:
           sys.exit(main())
           PY
 
-      - name: Disable unused WorkManager startup initializer
+      - name: Remove WorkManager startup initializer from manifest
         shell: bash
         run: |
           set -euo pipefail
@@ -427,10 +444,15 @@ jobs:
           tree = ET.parse(manifest_path)
           root = tree.getroot()
 
+          app = root.find("application")
+          if app is None:
+              app = ET.Element("application")
+              root.append(app)
+
           startup_provider = next(
               (
                   el
-                  for el in root.findall("provider")
+                  for el in app.findall("provider")
                   if el.get(f"{{{ANDROID_NS}}}name")
                   == "androidx.startup.InitializationProvider"
               ),
@@ -443,31 +465,44 @@ jobs:
                       f"{{{ANDROID_NS}}}name": "androidx.startup.InitializationProvider",
                       f"{{{ANDROID_NS}}}authorities": "${applicationId}.androidx-startup",
                       f"{{{ANDROID_NS}}}exported": "false",
-                      f"{{{TOOLS_NS}}}node": "merge",
                   },
               )
-              root.append(startup_provider)
-              print("Added androidx.startup.InitializationProvider for WorkManager removal.")
-          else:
-              print("Found existing androidx.startup.InitializationProvider.")
+              app.append(startup_provider)
+              print("Added androidx.startup.InitializationProvider declaration.")
 
-          for meta in list(startup_provider):
-              if (
-                  meta.tag.endswith("meta-data")
-                  and meta.get(f"{{{ANDROID_NS}}}name")
-                  == "androidx.work.WorkManagerInitializer"
-              ):
-                  startup_provider.remove(meta)
-
-          ET.SubElement(
-              startup_provider,
+          # Mark WorkManagerInitializer meta-data for removal during manifest merger.
+          # This applies to any matching provider from library manifests too.
+          remove_meta = ET.Element(
               "meta-data",
               {
                   f"{{{ANDROID_NS}}}name": "androidx.work.WorkManagerInitializer",
                   f"{{{TOOLS_NS}}}node": "remove",
               },
           )
-          print("Added manifest merger rule to remove WorkManagerInitializer.")
+          # Avoid duplicates
+          existing = next(
+              (
+                  m
+                  for m in startup_provider.findall("meta-data")
+                  if m.get(f"{{{ANDROID_NS}}}name") == "androidx.work.WorkManagerInitializer"
+              ),
+              None,
+          )
+          if existing is None:
+              startup_provider.append(remove_meta)
+              print("Added WorkManagerInitializer removal rule.")
+          else:
+              existing.set(f"{{{TOOLS_NS}}}node", "remove")
+              print("Updated existing WorkManagerInitializer to removal rule.")
+
+          ET.indent(root, space="    ")
+          manifest_path.write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              + ET.tostring(root, encoding="unicode")
+              + "\n",
+              encoding="utf-8",
+          )
+          PY
 
           ET.indent(root, space="    ")
           manifest_path.write_text(
