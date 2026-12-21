@@ -89,9 +89,11 @@ class LocalAiProxyServer {
     } catch (_) {
       // Deliberately omit exception details: provider/network errors may carry
       // sensitive request or credential data.
-      if (!request.response.headersSent) {
+      try {
         _error(request.response, HttpStatus.internalServerError, 'server_error',
             'The proxy could not process the request.');
+      } catch (_) {
+        // The response may already be streaming; no second error body is sent.
       }
     } finally {
       await request.response.close();
@@ -536,7 +538,6 @@ class LocalAiProxyServer {
   }
 
   void _error(HttpResponse response, int status, String type, String message) {
-    if (response.headersSent) return;
     _json(response, status, <String, Object?>{
       'error': <String, Object?>{'message': message, 'type': type},
     });

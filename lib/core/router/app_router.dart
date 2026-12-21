@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/chat/chat.dart';
 import '../../features/providers/providers.dart';
+import '../../features/proxy/proxy.dart';
 import '../../features/settings/settings.dart';
 
 /// Named route paths used across the application's [GoRouter] configuration.
@@ -15,6 +16,7 @@ abstract final class AppRoutes {
   static const String providerModels = '/providers/:providerId/models';
   static const String settings = '/settings';
   static const String getFreeApiKey = '/get-free-api-key';
+  static const String localProxy = '/local-proxy';
 
   /// Builds the concrete path for a provider's model catalog screen.
   static String providerModelsPath(String providerId) {
@@ -84,6 +86,13 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>(
                 unawaited(context.push(AppRoutes.providers));
               },
             );
+          },
+        ),
+        GoRoute(
+          path: AppRoutes.localProxy,
+          name: 'localProxy',
+          builder: (BuildContext context, GoRouterState state) {
+            return const LocalProxyScreen();
           },
         ),
       ],

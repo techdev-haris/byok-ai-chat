@@ -13,17 +13,20 @@ class LocalProxyScreen extends ConsumerStatefulWidget {
 
 class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
   late final TextEditingController _portController;
+  late final FocusNode _portFocusNode;
   bool _showKey = false;
 
   @override
   void initState() {
     super.initState();
     _portController = TextEditingController(text: '8765');
+    _portFocusNode = FocusNode();
   }
 
   @override
   void dispose() {
     _portController.dispose();
+    _portFocusNode.dispose();
     super.dispose();
   }
 
@@ -36,7 +39,7 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
   @override
   Widget build(BuildContext context) {
     final LocalProxyState state = ref.watch(localProxyControllerProvider);
-    if (!_portController.hasFocus && _portController.text != '${state.port}') {
+    if (!_portFocusNode.hasFocus && _portController.text != '${state.port}') {
       _portController.text = '${state.port}';
     }
     final String endpoint = 'http://127.0.0.1:${state.port}/v1';
@@ -85,6 +88,7 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
                     const SizedBox(height: 18),
                     TextField(
                       controller: _portController,
+                      focusNode: _portFocusNode,
                       enabled: !state.isRunning,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(

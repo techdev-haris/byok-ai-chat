@@ -34,7 +34,11 @@ jobs:
         shell: pwsh
         run: |
           if (-not (Test-Path -LiteralPath "windows")) {
+            $hadWidgetTest = Test-Path -LiteralPath "test\widget_test.dart"
             flutter create . --platforms=windows --org com.byokai.chat --project-name byok_ai_chat --no-pub
+            if (-not $hadWidgetTest -and (Test-Path -LiteralPath "test\widget_test.dart")) {
+              Remove-Item -LiteralPath "test\widget_test.dart" -Force
+            }
           }
           if (-not (Test-Path -LiteralPath "windows\runner\Runner.rc")) {
             throw "Windows scaffold was not generated correctly."
