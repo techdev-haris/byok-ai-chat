@@ -362,9 +362,7 @@ class _ChatHistoryDrawerState extends ConsumerState<ChatHistoryDrawer> {
                               ),
                               decoration: BoxDecoration(
                                 color: colorScheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(
-                                  AppTheme.radiusSmall,
-                                ),
+                                borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
                                 'ON',

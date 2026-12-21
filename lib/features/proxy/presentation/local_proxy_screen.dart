@@ -448,9 +448,7 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
                           ),
                           decoration: BoxDecoration(
                             color: colors.secondaryContainer,
-                            borderRadius: BorderRadius.circular(
-                              AppTheme.radiusSmall,
-                            ),
+                            borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
                             entry.provider.apiFormat.displayName,
@@ -468,9 +466,7 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
                             ),
                             decoration: BoxDecoration(
                               color: colors.primaryContainer,
-                              borderRadius: BorderRadius.circular(
-                                AppTheme.radiusSmall,
-                              ),
+                              borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
                               'Default',
