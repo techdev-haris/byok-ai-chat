@@ -5,9 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   group('ProviderPresets', () {
     test(
-      'exposes the exact 5 curated presets with expected formats and URLs',
+      'exposes curated presets with expected formats and URLs',
       () {
-        expect(ProviderPresets.all, hasLength(5));
+        expect(ProviderPresets.all, hasLength(6));
 
         final ProviderPreset openRouter = ProviderPresets.all[0];
         expect(openRouter.id, 'openrouter');
@@ -16,7 +16,21 @@ void main() {
         expect(openRouter.baseUrl, 'https://openrouter.ai/api/v1');
         expect(openRouter.isCustomTemplate, isFalse);
 
-        final ProviderPreset gemini = ProviderPresets.all[1];
+        final ProviderPreset agentRouter = ProviderPresets.all[1];
+        expect(agentRouter.id, 'agentrouter');
+        expect(agentRouter.name, 'AgentRouter (Local)');
+        expect(agentRouter.apiFormat, ApiFormat.openaiCompatible);
+        expect(agentRouter.baseUrl, 'http://127.0.0.1:20129/v1');
+        expect(
+          agentRouter.initialModelIds,
+          <String>[
+            'agentrouter/gemini-4-carbon',
+            'agentrouter/gemini-4-neon',
+          ],
+        );
+        expect(agentRouter.isCustomTemplate, isFalse);
+
+        final ProviderPreset gemini = ProviderPresets.all[2];
         expect(gemini.id, 'gemini');
         expect(gemini.name, 'Google Gemini');
         expect(gemini.apiFormat, ApiFormat.gemini);
@@ -26,21 +40,21 @@ void main() {
         );
         expect(gemini.isCustomTemplate, isFalse);
 
-        final ProviderPreset anthropic = ProviderPresets.all[2];
+        final ProviderPreset anthropic = ProviderPresets.all[3];
         expect(anthropic.id, 'anthropic');
         expect(anthropic.name, 'Anthropic');
         expect(anthropic.apiFormat, ApiFormat.anthropic);
         expect(anthropic.baseUrl, 'https://api.anthropic.com/v1');
         expect(anthropic.isCustomTemplate, isFalse);
 
-        final ProviderPreset openai = ProviderPresets.all[3];
+        final ProviderPreset openai = ProviderPresets.all[4];
         expect(openai.id, 'openai');
         expect(openai.name, 'OpenAI');
         expect(openai.apiFormat, ApiFormat.openaiResponses);
         expect(openai.baseUrl, 'https://api.openai.com/v1');
         expect(openai.isCustomTemplate, isFalse);
 
-        final ProviderPreset custom = ProviderPresets.all[4];
+        final ProviderPreset custom = ProviderPresets.all[5];
         expect(custom.id, 'custom');
         expect(custom.name, 'Custom');
         expect(custom.apiFormat, ApiFormat.openaiCompatible);
@@ -51,6 +65,10 @@ void main() {
         expect(
           ProviderPresets.findById('openrouter'),
           ProviderPresets.openRouter,
+        );
+        expect(
+          ProviderPresets.findById('agentrouter'),
+          ProviderPresets.agentRouter,
         );
         expect(ProviderPresets.findById('gemini'), ProviderPresets.gemini);
         expect(
@@ -65,7 +83,6 @@ void main() {
 
     test('excludes all forbidden credit-relay providers', () {
       const List<String> forbiddenProviders = <String>[
-        'agentrouter',
         'jarvis',
         'xingchi',
         'patchbay',

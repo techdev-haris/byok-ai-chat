@@ -14,6 +14,7 @@ class ProviderPreset {
     required this.apiKeyHint,
     this.requiresApiKey = true,
     this.isCustomTemplate = false,
+    this.initialModelIds = const <String>[],
   });
 
   final String id;
@@ -24,6 +25,7 @@ class ProviderPreset {
   final String apiKeyHint;
   final bool requiresApiKey;
   final bool isCustomTemplate;
+  final List<String> initialModelIds;
 
   @override
   bool operator ==(Object other) {
@@ -38,7 +40,8 @@ class ProviderPreset {
         other.description == description &&
         other.apiKeyHint == apiKeyHint &&
         other.requiresApiKey == requiresApiKey &&
-        other.isCustomTemplate == isCustomTemplate;
+        other.isCustomTemplate == isCustomTemplate &&
+        listEquals(other.initialModelIds, initialModelIds);
   }
 
   @override
@@ -51,6 +54,7 @@ class ProviderPreset {
         apiKeyHint,
         requiresApiKey,
         isCustomTemplate,
+        Object.hashAll(initialModelIds),
       );
 
   @override
@@ -61,7 +65,8 @@ class ProviderPreset {
         'baseUrl: $baseUrl, '
         'apiFormat: ${apiFormat.name}, '
         'requiresApiKey: $requiresApiKey, '
-        'isCustomTemplate: $isCustomTemplate'
+        'isCustomTemplate: $isCustomTemplate, '
+        'initialModelIds: $initialModelIds'
         ')';
   }
 }
@@ -86,6 +91,25 @@ abstract final class ProviderPresets {
     description: 'Google AI Studio / Gemini API (free tier available)',
     apiKeyHint: 'AIza...',
     requiresApiKey: true,
+  );
+
+  /// Local AgentRouter model catalog exposed by the configured agy-byom/Kilo
+  /// gateway on this desktop. The URL is editable in the provider form.
+  static const ProviderPreset agentRouter = ProviderPreset(
+    id: 'agentrouter',
+    name: 'AgentRouter (Local)',
+    baseUrl: 'http://127.0.0.1:20129/v1',
+    apiFormat: ApiFormat.openaiCompatible,
+    description:
+        'Use the local agy-byom/Kilo gateway. Enter its local Bearer key; '
+        'the URL is editable if your gateway uses another port. Adds '
+        'gemini-4-carbon and gemini-4-neon automatically.',
+    apiKeyHint: 'Local proxy Bearer key',
+    requiresApiKey: true,
+    initialModelIds: <String>[
+      'agentrouter/gemini-4-carbon',
+      'agentrouter/gemini-4-neon',
+    ],
   );
 
   static const ProviderPreset anthropic = ProviderPreset(
@@ -123,6 +147,7 @@ abstract final class ProviderPresets {
   /// All curated presets in display order.
   static const List<ProviderPreset> all = <ProviderPreset>[
     openRouter,
+    agentRouter,
     gemini,
     anthropic,
     openai,

@@ -60,6 +60,8 @@ The Windows desktop build keeps the same provider editor and adds a local proxy 
 - **Anthropic**: native `/v1/messages` providers with vision content support.
 - **Google Gemini**: native Gemini `generateContent` and streaming endpoints with inline image data.
 
+For the AgentRouter models exposed by the local agy-byom/Kilo gateway, choose **AgentRouter (Local Gateway)**. It pre-fills `http://127.0.0.1:20129/v1` and seeds `agentrouter/gemini-4-carbon` plus `agentrouter/gemini-4-neon` when saved. Paste the local gateway's Bearer key; edit the URL if that service uses a different port. These are gateway-routed model IDs, not direct Google AI Studio model IDs.
+
 The proxy listens only on the local machine and requires its generated bearer key:
 
 ```text

@@ -256,11 +256,15 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
           isDefault: _isDefault,
         );
         final String modelId = _initialModelController.text.trim();
-        if (modelId.isNotEmpty) {
+        final Set<String> initialModelIds = <String>{
+          if (_selectedPreset != null)
+            ..._selectedPreset!.initialModelIds,
+          if (modelId.isNotEmpty) modelId,
+        };
+        for (final String initialModelId in initialModelIds) {
           await notifier.addCustomModel(
             providerId: saved.id,
-            modelId: modelId,
-            supportsVision: true,
+            modelId: initialModelId,
           );
         }
       }
@@ -394,6 +398,7 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
   IconData _presetIcon(ProviderPreset preset) {
     return switch (preset.id) {
       'openrouter' => Icons.alt_route_outlined,
+      'agentrouter' => Icons.router_outlined,
       'gemini' => Icons.auto_awesome_outlined,
       'anthropic' => Icons.psychology_outlined,
       'openai' => Icons.bolt_outlined,
