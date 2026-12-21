@@ -9,6 +9,7 @@ import '../../../core/models/models.dart';
 import '../../../core/theme/theme.dart';
 import '../../history/domain/history_controller.dart';
 import '../../providers/providers.dart';
+import '../../proxy/proxy.dart';
 import 'get_free_api_key_screen.dart';
 
 /// Application settings screen for theme selection, provider management
@@ -17,11 +18,13 @@ class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({
     super.key,
     this.onOpenProviders,
+    this.onOpenProxy,
     this.onOpenGetFreeKey,
     this.onAllChatsCleared,
   });
 
   final VoidCallback? onOpenProviders;
+  final VoidCallback? onOpenProxy;
   final VoidCallback? onOpenGetFreeKey;
   final VoidCallback? onAllChatsCleared;
 
@@ -54,6 +57,21 @@ class SettingsScreen extends ConsumerWidget {
           builder: (BuildContext routeContext) => GetFreeApiKeyScreen(
             onOpenProviders: () => _handleOpenProviders(routeContext),
           ),
+        ),
+      ),
+    );
+  }
+
+  void _handleOpenProxy(BuildContext context) {
+    final VoidCallback? callback = onOpenProxy;
+    if (callback != null) {
+      callback();
+      return;
+    }
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext routeContext) => const LocalProxyScreen(),
         ),
       ),
     );
@@ -287,6 +305,29 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => _handleOpenGetFreeKey(context),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: colorScheme.tertiaryContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.router_outlined,
+                        color: colorScheme.onTertiaryContainer,
+                      ),
+                    ),
+                    title: const Text('Local AI Proxy'),
+                    subtitle: const Text(
+                      'Use your providers in VS Code, Codex, OpenCode, or Antigravity',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _handleOpenProxy(context),
                   ),
                 ],
               ),

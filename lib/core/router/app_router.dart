@@ -63,6 +63,9 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>(
               onOpenProviders: () {
                 unawaited(context.push(AppRoutes.providers));
               },
+              onOpenProxy: () {
+                unawaited(context.push(AppRoutes.localProxy));
+              },
               onOpenGetFreeKey: () {
                 unawaited(context.push(AppRoutes.getFreeApiKey));
               },

@@ -1,6 +1,6 @@
 # BYOK AI Chat
 
-A free, open-source **Bring Your Own Key (BYOK)** multimodal AI chat app for Android, built with Flutter and Material 3. Connect your own API keys from OpenRouter, Google Gemini, Anthropic, OpenAI, or any custom gateway/self-hosted server—with zero backend proxy and full local privacy.
+A free, open-source **Bring Your Own Key (BYOK)** multimodal AI chat app for Android and Windows, built with Flutter and Material 3. Connect your own API keys from OpenRouter, Google Gemini, Anthropic, OpenAI, or any custom gateway/self-hosted server. The Windows build can also expose those providers through a local OpenAI-compatible proxy for VS Code, Antigravity, Codex, OpenCode, and other clients.
 
 ## Overview
 
@@ -13,7 +13,8 @@ BYOK AI Chat gives you a fast, native Android AI chat workspace powered directly
 - **Rich Markdown & Code Blocks**: Full Markdown rendering with syntax-highlighted code blocks and one-tap copy buttons.
 - **Per-Chat Controls**: Customize the system prompt and temperature per conversation, and switch providers or models on the fly.
 - **Local History Drawer**: Searchable local chat history stored on-device with `sqflite`.
-- **On-Device Key Security**: API keys are stored exclusively in Android secure storage (`flutter_secure_storage` / EncryptedSharedPreferences).
+- **On-Device Key Security**: API keys are stored exclusively in platform secure storage (`flutter_secure_storage`; Android uses EncryptedSharedPreferences and Windows uses the platform credential store).
+- **Windows Local Proxy**: Route OpenAI Chat Completions and Responses requests through `127.0.0.1`, with model aliases mapped to any configured provider.
 
 ## Screenshots
 
@@ -50,12 +51,43 @@ When adding a provider, choose from five quick-fill presets:
 4. Paste your API key and tap **Test Connection** to verify credentials.
 5. Tap **Fetch Models** to pull available models from the provider, or manually enter a custom model ID, then save and start chatting.
 
+## Windows Local Proxy
+
+The Windows desktop build keeps the same provider editor and adds a local proxy control screen. Add a provider by entering its URL, API key, and one of these wire formats:
+
+- **OpenAI Compatible**: `/v1/chat/completions` providers such as OpenRouter, Ollama, LM Studio, vLLM, and custom gateways.
+- **OpenAI Responses**: `/v1/responses` providers, including current OpenAI Responses compatible gateways.
+- **Anthropic**: native `/v1/messages` providers with vision content support.
+- **Google Gemini**: native Gemini `generateContent` and streaming endpoints with inline image data.
+
+The proxy listens only on the local machine and requires its generated bearer key:
+
+```text
+Base URL: http://127.0.0.1:8765/v1
+API key:  copy the key shown by Settings -> Local Proxy
+```
+
+Models are exposed as `provider-alias/model-id` entries from **GET `/v1/models`**. Use the namespaced ID when two providers expose the same model name. The proxy also accepts plain model IDs when exactly one configured provider owns that model, and falls back to the selected default provider otherwise.
+
+For clients that support OpenAI-compatible environment variables:
+
+```text
+OPENAI_BASE_URL=http://127.0.0.1:8765/v1
+OPENAI_API_KEY=<local-proxy-key>
+OPENAI_MODEL=<provider-alias/model-id>
+```
+
+In VS Code, Antigravity, Codex, or OpenCode, choose their custom OpenAI-compatible provider option and enter the same base URL, proxy key, and model ID. Codex-style Responses clients use the same base URL; the proxy exposes both `/v1/chat/completions` and `/v1/responses`.
+
+Images sent in OpenAI-compatible `content` arrays are forwarded to the selected provider and translated into the provider's native vision payload. API keys are never returned by the proxy or written to request logs.
+
 ## Privacy & Security
 
-- **Keys Stay on Your Phone**: API keys are stored exclusively in Android secure storage (`flutter_secure_storage` backed by EncryptedSharedPreferences) and never written to plaintext SQLite tables or logs.
+- **Keys Stay Local**: API keys are stored exclusively in platform secure storage and never written to plaintext SQLite tables or logs.
 - **Local-Only Conversations**: Conversations, messages, and image thumbnails remain locally on your device in an on-device `sqflite` database.
-- **No Backend Server or Account**: There is no developer-hosted proxy, no account sign-up, and no analytics or telemetry SDK.
-- **Direct Provider Requests**: Every chat request goes directly from your Android device to the AI provider endpoint you configured. The developer never sees your API keys or chat messages.
+- **Loopback Proxy Only**: The Windows proxy binds to `127.0.0.1`, requires its local bearer key, and forwards requests only to providers you configure.
+- **No Developer Backend or Account**: There is no developer-hosted proxy, no account sign-up, and no analytics or telemetry SDK.
+- **Direct or Loopback Requests**: Mobile chat requests go directly to the provider. Windows proxy requests stay on `127.0.0.1` and then forward to the provider you configured. The developer never sees your API keys or chat messages.
 
 ## Monetization — One-Ad Model
 
@@ -123,5 +155,20 @@ This repository includes `.github/workflows/build-apk.yml`, which automatically 
 2. Patches `AndroidManifest.xml` (permissions, speech recognition & `https` `VIEW` `<queries>`, launcher label, and AdMob `APPLICATION_ID` from `secrets.ADMOB_ANDROID_APP_ID` or Google's test App ID fallback) and enforces `minSdk >= 23` in Gradle.
 3. Runs `flutter pub get`, `flutter analyze --no-fatal-infos`, and `flutter test`.
 4. Builds and uploads both release artifacts:
-   - `byok-ai-chat-release-apk` (`app-release.apk`)
-   - `byok-ai-chat-release-aab` (`app-release.aab`)
+    - `byok-ai-chat-release-apk` (`app-release.apk`)
+    - `byok-ai-chat-release-aab` (`app-release.aab`)
+
+### Windows Desktop Build
+
+Prerequisites: Flutter Stable (`>=3.22.0`) with Windows desktop enabled and Visual Studio 2022 with the **Desktop development with C++** workload.
+
+```bash
+# 1. Generate the Windows runner if it is not present
+flutter create . --platforms=windows --org com.byokai.chat --project-name byok_ai_chat
+
+# 2. Install dependencies and build
+flutter pub get
+flutter build windows --release
+```
+
+The desktop executable is produced under `build/windows/x64/runner/Release/`. GitHub Actions also publishes the complete folder as `byok-ai-chat-windows-release.zip`.

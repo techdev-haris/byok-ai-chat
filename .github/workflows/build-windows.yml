@@ -1,0 +1,68 @@
+name: Build Windows Desktop Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows Desktop Release
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter (Stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable Windows desktop
+        shell: pwsh
+        run: flutter config --enable-windows-desktop
+
+      - name: Generate Windows scaffold if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path -LiteralPath "windows")) {
+            flutter create . --platforms=windows --org com.byokai.chat --project-name byok_ai_chat --no-pub
+          }
+          if (-not (Test-Path -LiteralPath "windows\runner\Runner.rc")) {
+            throw "Windows scaffold was not generated correctly."
+          }
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze and test
+        shell: pwsh
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Package Windows release
+        shell: pwsh
+        run: |
+          Compress-Archive `
+            -Path "build\windows\x64\runner\Release\*" `
+            -DestinationPath "byok-ai-chat-windows-release.zip" `
+            -Force
+
+      - name: Upload Windows release
+        uses: actions/upload-artifact@v4
+        with:
+          name: byok-ai-chat-windows-release
+          path: byok-ai-chat-windows-release.zip
+          if-no-files-found: error
