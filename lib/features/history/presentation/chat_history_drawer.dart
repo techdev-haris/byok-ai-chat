@@ -27,6 +27,8 @@ class ChatHistoryDrawer extends ConsumerStatefulWidget {
     required this.onChatDeleted,
     required this.onOpenProviders,
     required this.onOpenSettings,
+    this.onOpenProxy,
+    this.isProxyRunning = false,
     this.onOpenGetFreeKey,
   });
 
@@ -36,6 +38,8 @@ class ChatHistoryDrawer extends ConsumerStatefulWidget {
   final ValueChanged<String> onChatDeleted;
   final VoidCallback onOpenProviders;
   final VoidCallback onOpenSettings;
+  final VoidCallback? onOpenProxy;
+  final bool isProxyRunning;
   final VoidCallback? onOpenGetFreeKey;
 
   @override
@@ -341,6 +345,38 @@ class _ChatHistoryDrawerState extends ConsumerState<ChatHistoryDrawer> {
                         : _CountBadge(count: providerCount),
                     onTap: widget.onOpenProviders,
                   ),
+                  if (widget.onOpenProxy != null)
+                    ListTile(
+                      leading: Icon(
+                        Icons.router_outlined,
+                        color: widget.isProxyRunning
+                            ? colorScheme.primary
+                            : null,
+                      ),
+                      title: const Text('Local AI Proxy'),
+                      trailing: widget.isProxyRunning
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colorScheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(
+                                  AppTheme.radiusSmall,
+                                ),
+                              ),
+                              child: Text(
+                                'ON',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.onPrimaryContainer,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            )
+                          : null,
+                      onTap: widget.onOpenProxy,
+                    ),
                   ListTile(
                     leading: const Icon(Icons.settings_outlined),
                     title: const Text('Settings'),

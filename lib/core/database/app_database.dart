@@ -1,5 +1,9 @@
+import 'dart:io' show Directory, File, Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'database_exception.dart';
@@ -182,10 +186,52 @@ class AppDatabase {
     }
 
     final DatabaseFactory? customFactory = _databaseFactory;
-    final String databasesDirectory = customFactory != null
-        ? await customFactory.getDatabasesPath()
-        : await getDatabasesPath();
+    if (customFactory != null) {
+      final String databasesDirectory = await customFactory.getDatabasesPath();
+      return p.join(databasesDirectory, DatabaseSchema.databaseName);
+    }
+
+    if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      final Directory supportDir = await getApplicationSupportDirectory();
+      final Directory dbDir = Directory(p.join(supportDir.path, 'databases'));
+      if (!await dbDir.exists()) {
+        await dbDir.create(recursive: true);
+      }
+      final String targetPath = p.join(dbDir.path, DatabaseSchema.databaseName);
+      await _migrateLegacyDesktopDatabaseIfNeeded(targetPath);
+      return targetPath;
+    }
+
+    final String databasesDirectory = await getDatabasesPath();
     return p.join(databasesDirectory, DatabaseSchema.databaseName);
+  }
+
+  Future<void> _migrateLegacyDesktopDatabaseIfNeeded(String targetPath) async {
+    try {
+      final File targetFile = File(targetPath);
+      if (await targetFile.exists()) {
+        return;
+      }
+      final String legacyDir = await getDatabasesPath();
+      final String legacyPath = p.join(legacyDir, DatabaseSchema.databaseName);
+      if (p.equals(legacyPath, targetPath)) {
+        return;
+      }
+      final File legacyFile = File(legacyPath);
+      if (!await legacyFile.exists()) {
+        return;
+      }
+      await legacyFile.copy(targetPath);
+      for (final String suffix in const <String>['-wal', '-shm']) {
+        final File sidecar = File('$legacyPath$suffix');
+        if (await sidecar.exists()) {
+          await sidecar.copy('$targetPath$suffix');
+        }
+      }
+    } catch (_) {
+      // Best-effort migration: if copying fails, fall back cleanly to creating
+      // a fresh database at the stable desktop application support path.
+    }
   }
 
   Future<Database> _openDatabaseAtPath(String path) async {

@@ -227,10 +227,12 @@ class AiClientException implements Exception {
       );
     }
     if (statusCode != null && statusCode >= 500 && statusCode <= 599) {
+      final String message = sanitizedDetail != null
+          ? 'Provider server error ($statusCode): $sanitizedDetail'
+          : 'Provider server error ($statusCode). Please try again later.';
       return AiClientException(
         type: AiErrorType.serverError,
-        message:
-            'Provider server error ($statusCode). Please try again later.',
+        message: message,
         statusCode: statusCode,
         providerErrorCode: providerErrorCode,
       );

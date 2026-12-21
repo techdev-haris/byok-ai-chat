@@ -11,6 +11,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/theme/theme.dart';
 import '../../history/history.dart';
 import '../../providers/providers.dart';
+import '../../proxy/proxy.dart';
 import '../domain/chat_controller.dart';
 import '../domain/chat_state.dart';
 import 'widgets/chat_input_bar.dart';
@@ -197,6 +198,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     unawaited(context.push(AppRoutes.settings));
   }
 
+  void _openLocalProxy() {
+    _closeDrawerIfOpen();
+    unawaited(context.push(AppRoutes.localProxy));
+  }
+
   Future<void> _openChatSettings(ChatState chatState) async {
     final ChatSettingsResult? result = await ChatSettingsSheet.show(
       context,
@@ -309,6 +315,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
 
     final ChatState chatState = ref.watch(chatControllerProvider);
+    final bool isProxyRunning = ref.watch(
+      localProxyControllerProvider.select(
+        (LocalProxyState s) => s.isRunning,
+      ),
+    );
     final AsyncValue<List<ProviderWithModels>> providersAsync =
         ref.watch(providersControllerProvider);
     final List<ProviderWithModels> providers =
@@ -347,6 +358,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         onSelectChat: _handleSelectChat,
         onChatDeleted: _handleChatDeleted,
         onOpenProviders: _openProviders,
+        onOpenProxy: _openLocalProxy,
+        isProxyRunning: isProxyRunning,
         onOpenSettings: _openSettings,
         onOpenGetFreeKey: _openGetFreeKey,
       ),
@@ -369,6 +382,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           onManageProviders: _openProviders,
         ),
         actions: <Widget>[
+          IconButton(
+            onPressed: _openLocalProxy,
+            tooltip: isProxyRunning
+                ? 'Local AI Proxy (Running)'
+                : 'Local AI Proxy & agy-byom',
+            icon: _ProxyIconWithStatus(isRunning: isProxyRunning),
+          ),
           IconButton(
             onPressed: chatState.isStreaming
                 ? null
@@ -571,6 +591,44 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+class _ProxyIconWithStatus extends StatelessWidget {
+  const _ProxyIconWithStatus({required this.isRunning});
+
+  final bool isRunning;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        Icon(
+          Icons.router_outlined,
+          color: isRunning ? colorScheme.primary : null,
+        ),
+        if (isRunning)
+          Positioned(
+            top: -1,
+            right: -1,
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: Colors.green,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: colorScheme.surface,
+                  width: 1.5,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

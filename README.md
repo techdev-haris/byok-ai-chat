@@ -77,9 +77,13 @@ OPENAI_API_KEY=<local-proxy-key>
 OPENAI_MODEL=<provider-alias/model-id>
 ```
 
-In VS Code, Antigravity, Codex, or OpenCode, choose their custom OpenAI-compatible provider option and enter the same base URL, proxy key, and model ID. Codex-style Responses clients use the same base URL; the proxy exposes both `/v1/chat/completions` and `/v1/responses`.
+In VS Code, Antigravity (`agy-byom`), Codex, or OpenCode:
 
-Images sent in OpenAI-compatible `content` arrays are forwarded to the selected provider and translated into the provider's native vision payload. API keys are never returned by the proxy or written to request logs.
+- **agy-byom (Antigravity + VS Code)**: Open **Local AI Proxy** from the top bar or drawer and click **Sync Models to agy-byom** (passes the proxy key via `BYOK_PROXY_API_KEY` env var and runs `agy-byom sync-antigravity --unlock-orchestrator --vscode`).
+- **Codex**: Copy the generated `[model_providers.byok_proxy]` snippet (`wire_api = "responses"`) into `~/.codex/config.toml` and set `BYOK_PROXY_API_KEY`.
+- **OpenCode / VS Code**: Copy the generated provider JSON snippet or configure the custom OpenAI-compatible Base URL, proxy key, and `<provider-alias>/<model-id>`.
+
+The proxy supports `/v1/models`, `/v1/chat/completions`, `/v1/responses`, and `/v1/messages` with lossless pass-through for matching formats and full cross-protocol tool-calling and image translation across all four provider types. API keys are never returned by the proxy or written to request logs.
 
 ## Privacy & Security
 

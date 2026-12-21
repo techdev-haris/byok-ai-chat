@@ -359,6 +359,21 @@ class AiPayloadMapper {
     if (body is String) {
       final String trimmed = body.trim();
       if (trimmed.isNotEmpty) {
+        if (trimmed.startsWith('<') &&
+            (trimmed.toLowerCase().contains('<html') ||
+                trimmed.toLowerCase().contains('<!doctype'))) {
+          final RegExpMatch? titleMatch = RegExp(
+            r'<title[^>]*>([^<]+)</title>',
+            caseSensitive: false,
+          ).firstMatch(trimmed);
+          final String? title = titleMatch?.group(1)?.trim();
+          if (title != null && title.isNotEmpty) {
+            return ExtractedProviderError(message: title);
+          }
+          return const ExtractedProviderError(
+            message: 'Upstream returned an HTML error page.',
+          );
+        }
         return ExtractedProviderError(message: trimmed);
       }
     }
@@ -427,6 +442,18 @@ class AiPayloadMapper {
     return body;
   }
 
+  /// Returns `true` when [modelId] belongs to an OpenAI reasoning-model family
+  /// (such as `o1`, `o3`, `o4`, `gpt-5`, `gpt-6`, or `codex`) where sampling
+  /// parameters like `temperature` and `top_p` are rejected by many gateways.
+  static bool isReasoningModelId(String modelId) {
+    final String lower = modelId.trim().toLowerCase();
+    final String leaf =
+        lower.contains('/') ? lower.substring(lower.lastIndexOf('/') + 1) : lower;
+    return RegExp(
+      r'^(?:o[134](?:[-_.]|$)|gpt-[56](?:[-_.]|$)|codex(?:[-_.]|$))',
+    ).hasMatch(leaf);
+  }
+
   static Map<String, dynamic> _buildOpenAiResponsesRequestBody(
     AiChatRequest request,
   ) {
@@ -474,12 +501,17 @@ class AiPayloadMapper {
       }
     }
 
+    final bool reasoningModel = isReasoningModelId(request.modelId);
     final Map<String, dynamic> body = <String, dynamic>{
       'model': request.modelId,
       'input': input,
-      'temperature': request.temperature,
       'stream': true,
+      'store': false,
     };
+
+    if (!reasoningModel) {
+      body['temperature'] = request.temperature;
+    }
 
     if (combinedSystem != null && combinedSystem.isNotEmpty) {
       body['instructions'] = combinedSystem;
@@ -487,7 +519,7 @@ class AiPayloadMapper {
     if (request.maxTokens != null) {
       body['max_output_tokens'] = request.maxTokens;
     }
-    if (request.topP != null) {
+    if (!reasoningModel && request.topP != null) {
       body['top_p'] = request.topP;
     }
 

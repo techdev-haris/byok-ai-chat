@@ -806,5 +806,80 @@ void main() {
         expect(connectionResult.message, isNot(contains(wrongKey)));
       },
     );
+
+    test(
+      'surfaces sanitized provider error detail on HTTP 503 without leaking '
+      'secrets and sets store=false / omits temperature for reasoning models '
+      'on OpenAI Responses',
+      () async {
+        const String keyRef = 'fake_key_ref_openminds';
+        const String testToken = 'sk-proj-secret-token-9999999999';
+        final FakeSecureKeyRepository keyRepo = FakeSecureKeyRepository(
+          const <String, String>{keyRef: testToken},
+        );
+        final _FakeHttpClientAdapter adapter = _FakeHttpClientAdapter(
+          (_CapturedRequest request) async {
+            return _jsonResponse(
+              const <String, dynamic>{
+                'error': <String, dynamic>{
+                  'message':
+                      'No healthy upstream channel for gpt-6.1-sol '
+                          '(Bearer $testToken)',
+                  'code': 'no_available_channel',
+                },
+              },
+              statusCode: 503,
+            );
+          },
+        );
+        final Dio dio = Dio()..httpClientAdapter = adapter;
+        addTearDown(dio.close);
+
+        final DioAiClientService client = DioAiClientService(
+          dio: dio,
+          secureKeyRepository: keyRepo,
+        );
+        final AiProvider provider = _buildProvider(
+          id: 'openminds',
+          name: 'OpenMinds',
+          baseUrl: 'https://openminds.one/v1',
+          apiFormat: ApiFormat.openaiResponses,
+          apiKeyRef: keyRef,
+        );
+        const AiChatRequest request = AiChatRequest(
+          modelId: 'gpt-6.1-sol',
+          temperature: 0.7,
+          messages: <AiChatMessageInput>[
+            AiChatMessageInput(
+              role: MessageRole.user,
+              text: 'hi;',
+            ),
+          ],
+        );
+
+        final List<AiStreamEvent> events = await client
+            .streamChat(
+              provider: provider,
+              request: request,
+            )
+            .toList();
+
+        expect(adapter.requests, hasLength(1));
+        final Map<String, dynamic> body = adapter.requests.single.body!;
+        expect(body['store'], isFalse);
+        expect(body.containsKey('temperature'), isFalse);
+
+        expect(events, hasLength(1));
+        final AiStreamErrorEvent errorEvent =
+            events.single as AiStreamErrorEvent;
+        expect(errorEvent.error.type, AiErrorType.serverError);
+        expect(errorEvent.error.statusCode, 503);
+        expect(
+          errorEvent.error.message,
+          contains('No healthy upstream channel for gpt-6.1-sol'),
+        );
+        expect(errorEvent.error.message, isNot(contains(testToken)));
+      },
+    );
   });
 }

@@ -12,6 +12,7 @@ import 'core/ads/ads.dart';
 import 'core/database/app_database.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/theme.dart';
+import 'features/proxy/proxy.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +55,9 @@ class _ByokAiChatAppState extends ConsumerState<ByokAiChatApp> {
       unawaited(
         ref.read(appOpenAdManagerProvider).initializeAndShowOnceOnAppOpen(),
       );
+      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+        ref.read(localProxyControllerProvider);
+      }
     });
   }
 
