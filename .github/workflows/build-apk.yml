@@ -504,15 +504,6 @@ jobs:
           )
           PY
 
-          ET.indent(root, space="    ")
-          manifest_path.write_text(
-              '<?xml version="1.0" encoding="utf-8"?>\n'
-              + ET.tostring(root, encoding="unicode")
-              + "\n",
-              encoding="utf-8",
-          )
-          PY
-
       - name: Install Flutter dependencies
         run: flutter pub get
 
