@@ -386,7 +386,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             onPressed: _openLocalProxy,
             tooltip: isProxyRunning
                 ? 'Local AI Proxy (Running)'
-                : 'Local AI Proxy & agy-byom',
+                : 'Local AI Proxy',
             icon: _ProxyIconWithStatus(isRunning: isProxyRunning),
           ),
           IconButton(

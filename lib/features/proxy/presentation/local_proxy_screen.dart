@@ -14,10 +14,10 @@ import '../data/client_sync_service.dart';
 import '../domain/local_proxy_controller.dart';
 
 enum _ProxyClientTab {
-  agyByom,
+  vsCode,
   codex,
   openCode,
-  vsCode,
+  envCli,
 }
 
 class LocalProxyScreen extends ConsumerStatefulWidget {
@@ -31,9 +31,7 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
   late final TextEditingController _portController;
   late final FocusNode _portFocusNode;
   bool _showKey = false;
-  bool _unlockOrchestrator = true;
-  bool _syncVsCode = true;
-  _ProxyClientTab _selectedTab = _ProxyClientTab.agyByom;
+  _ProxyClientTab _selectedTab = _ProxyClientTab.vsCode;
 
   @override
   void initState() {
@@ -92,7 +90,7 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Local AI Proxy & Client Sync'),
+        title: const Text('Local AI Proxy'),
         actions: <Widget>[
           TextButton.icon(
             onPressed: () {
@@ -296,8 +294,8 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
               value: state.autoStart,
               title: const Text('Auto-start proxy when app opens'),
               subtitle: const Text(
-                'Keeps your local endpoint ready for VS Code, Antigravity, '
-                'Codex, and OpenCode.',
+                'Keeps your local endpoint ready for VS Code, Codex, '
+                'OpenCode, and CLI tools.',
               ),
               onChanged: (bool value) {
                 unawaited(
@@ -549,16 +547,16 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              'Connect agy-byom, VS Code, Codex & OpenCode',
+              'Connect VS Code, Codex, OpenCode & CLI Tools',
               style: textTheme.titleMedium,
             ),
             const SizedBox(height: 12),
             SegmentedButton<_ProxyClientTab>(
               segments: const <ButtonSegment<_ProxyClientTab>>[
                 ButtonSegment<_ProxyClientTab>(
-                  value: _ProxyClientTab.agyByom,
-                  label: Text('agy-byom'),
-                  icon: Icon(Icons.auto_awesome_outlined, size: 16),
+                  value: _ProxyClientTab.vsCode,
+                  label: Text('VS Code'),
+                  icon: Icon(Icons.integration_instructions_outlined, size: 16),
                 ),
                 ButtonSegment<_ProxyClientTab>(
                   value: _ProxyClientTab.codex,
@@ -571,9 +569,9 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
                   icon: Icon(Icons.code_outlined, size: 16),
                 ),
                 ButtonSegment<_ProxyClientTab>(
-                  value: _ProxyClientTab.vsCode,
-                  label: Text('VS Code'),
-                  icon: Icon(Icons.integration_instructions_outlined, size: 16),
+                  value: _ProxyClientTab.envCli,
+                  label: Text('Env / CLI'),
+                  icon: Icon(Icons.tune_outlined, size: 16),
                 ),
               ],
               selected: <_ProxyClientTab>{_selectedTab},
@@ -585,7 +583,7 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
             ),
             const SizedBox(height: 16),
             switch (_selectedTab) {
-              _ProxyClientTab.agyByom => _buildAgyByomTab(
+              _ProxyClientTab.vsCode => _buildVsCodeTab(
                   state: state,
                   endpoint: endpoint,
                   rawKey: rawKey,
@@ -609,7 +607,7 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
                   textTheme: textTheme,
                   colors: colors,
                 ),
-              _ProxyClientTab.vsCode => _buildVsCodeTab(
+              _ProxyClientTab.envCli => _buildEnvCliTab(
                   state: state,
                   endpoint: endpoint,
                   rawKey: rawKey,
@@ -624,7 +622,7 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
     );
   }
 
-  Widget _buildAgyByomTab({
+  Widget _buildEnvCliTab({
     required LocalProxyState state,
     required String endpoint,
     required String rawKey,
@@ -632,135 +630,33 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
     required TextTheme textTheme,
     required ColorScheme colors,
   }) {
-    final String displayCmd = ProxyClientSyncService.buildAgyByomPowerShellCommand(
+    final String displayEnv = ProxyClientSyncService.buildEnvVarsSnippet(
       baseUrl: endpoint,
       proxyKey: rawKey,
       modelIds: modelIds,
       requireAuth: state.requireAuth,
-      unlockOrchestrator: _unlockOrchestrator,
-      syncVsCode: _syncVsCode,
       maskKey: !_showKey,
     );
-    final String copyCmd = ProxyClientSyncService.buildAgyByomPowerShellCommand(
+    final String copyEnv = ProxyClientSyncService.buildEnvVarsSnippet(
       baseUrl: endpoint,
       proxyKey: rawKey,
       modelIds: modelIds,
       requireAuth: state.requireAuth,
-      unlockOrchestrator: _unlockOrchestrator,
-      syncVsCode: _syncVsCode,
     );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Icon(
-              state.hasAgyByom
-                  ? Icons.check_circle_outline
-                  : Icons.info_outline,
-              size: 18,
-              color: state.hasAgyByom ? colors.primary : colors.onSurfaceVariant,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                state.hasAgyByom
-                    ? 'agy-byom detected: ${state.agyByomPath}'
-                    : 'agy-byom not auto-detected on PATH. You can still copy '
-                        'the command below.',
-                style: textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Re-detect agy-byom',
-              onPressed: () {
-                unawaited(
-                  ref
-                      .read(localProxyControllerProvider.notifier)
-                      .refreshAgyByomStatus(),
-                );
-              },
-              icon: const Icon(Icons.refresh, size: 18),
-            ),
-          ],
+        Text(
+          'Use these environment variables with any OpenAI-compatible SDK, '
+          'terminal agent, or script running on this machine.',
+          style: textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
         ),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          value: _unlockOrchestrator,
-          title: const Text('Unlock Orchestrator mode (--unlock-orchestrator)'),
-          onChanged: (bool? v) {
-            setState(() => _unlockOrchestrator = v ?? true);
-          },
-        ),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          value: _syncVsCode,
-          title: const Text('Also sync VS Code Antigravity extension (--vscode)'),
-          onChanged: (bool? v) {
-            setState(() => _syncVsCode = v ?? true);
-          },
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: <Widget>[
-            FilledButton.icon(
-              onPressed: (!state.hasAgyByom || state.isSyncing)
-                  ? null
-                  : () {
-                      unawaited(
-                        ref
-                            .read(localProxyControllerProvider.notifier)
-                            .syncToAgyByom(
-                              unlockOrchestrator: _unlockOrchestrator,
-                              syncVsCode: _syncVsCode,
-                            ),
-                      );
-                    },
-              icon: state.isSyncing
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync_outlined),
-              label: Text(
-                'Sync ${modelIds.length} Model(s) to agy-byom',
-              ),
-            ),
-            OutlinedButton.icon(
-              onPressed: (!state.hasAgyByom || state.isSyncing)
-                  ? null
-                  : () {
-                      unawaited(
-                        ref
-                            .read(localProxyControllerProvider.notifier)
-                            .restartAntigravity(),
-                      );
-                    },
-              icon: const Icon(Icons.restart_alt_outlined),
-              label: const Text('Restart Antigravity'),
-            ),
-          ],
-        ),
-        if (state.syncMessage != null) ...<Widget>[
-          const SizedBox(height: 12),
-          _StatusBanner(
-            message: state.syncMessage!,
-            isSuccess: state.syncSucceeded ?? false,
-          ),
-        ],
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         _CodeBlock(
-          title: 'Manual agy-byom PowerShell Command',
-          displayCode: displayCmd,
-          onCopy: () => _copy(copyCmd, 'agy-byom command copied.'),
+          title: 'OpenAI-Compatible Environment Variables',
+          displayCode: displayEnv,
+          onCopy: () => _copy(copyEnv, 'Environment variables snippet copied.'),
         ),
       ],
     );
@@ -867,15 +763,14 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
     required TextTheme textTheme,
     required ColorScheme colors,
   }) {
-    final String displayJson =
-        ProxyClientSyncService.buildVsCodeKiloProviderJson(
+    final String displayJson = ProxyClientSyncService.buildVsCodeProviderJson(
       baseUrl: endpoint,
       proxyKey: rawKey,
       modelIds: modelIds,
       requireAuth: state.requireAuth,
       maskKey: !_showKey,
     );
-    final String copyJson = ProxyClientSyncService.buildVsCodeKiloProviderJson(
+    final String copyJson = ProxyClientSyncService.buildVsCodeProviderJson(
       baseUrl: endpoint,
       proxyKey: rawKey,
       modelIds: modelIds,
@@ -886,18 +781,16 @@ class _LocalProxyScreenState extends ConsumerState<LocalProxyScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(
-          'Use in VS Code via:\n'
-          '• agy-byom tab with "--vscode" enabled (for Antigravity extension).\n'
-          '• VS Code Chat / Copilot BYOK, Cline, Roo Code, or Continue: select '
-          '"OpenAI Compatible", Base URL "$endpoint", and paste your Proxy API Key.\n'
-          '• Kilo CLI / Extension (~/.config/kilo/kilo.jsonc): merge the snippet below.',
+          'Use in VS Code extensions (Copilot BYOK, Cline, Roo Code, or '
+          'Continue): select "OpenAI Compatible", set Base URL to "$endpoint", '
+          'and paste your Proxy API Key (or merge the provider block below).',
           style: textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
         ),
         const SizedBox(height: 12),
         _CodeBlock(
-          title: 'VS Code / Kilo Custom Provider JSON',
+          title: 'VS Code OpenAI-Compatible Provider JSON',
           displayCode: displayJson,
-          onCopy: () => _copy(copyJson, 'VS Code / Kilo JSON snippet copied.'),
+          onCopy: () => _copy(copyJson, 'VS Code provider JSON copied.'),
         ),
       ],
     );

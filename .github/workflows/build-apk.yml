@@ -74,7 +74,7 @@ jobs:
       - name: Patch AndroidManifest.xml and Gradle config
         shell: bash
         env:
-          # TODO: Replace with your real AdMob Android App ID or set repo secret ADMOB_ANDROID_APP_ID for public release
+          # Uses repository secret ADMOB_ANDROID_APP_ID when configured, falling back to Google's test App ID.
           ADMOB_ANDROID_APP_ID: ${{ secrets.ADMOB_ANDROID_APP_ID || 'ca-app-pub-3940256099942544~3347511713' }}
         run: |
           set -euo pipefail
@@ -90,7 +90,7 @@ jobs:
           APP_LABEL = "BYOK AI Chat"
           MIN_SDK_FLOOR = 23
           ADMOB_META_NAME = "com.google.android.gms.ads.APPLICATION_ID"
-          # TODO: Replace with your real AdMob Android App ID or set repo secret ADMOB_ANDROID_APP_ID for public release
+          # Google official test App ID used when ADMOB_ANDROID_APP_ID is not provided.
           DEFAULT_TEST_ADMOB_APP_ID = "ca-app-pub-3940256099942544~3347511713"
 
 

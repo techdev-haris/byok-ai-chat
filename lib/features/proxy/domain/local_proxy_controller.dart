@@ -6,12 +6,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../core/models/models.dart';
 import '../../../core/network/network.dart';
 import '../../../core/proxy/proxy.dart';
 import '../../../core/storage/storage.dart';
 import '../../providers/data/provider_repository.dart';
-import '../data/client_sync_service.dart';
 
 const String _proxyKeyIdentity = 'local_proxy';
 const String _proxyPortPreference = 'local_proxy_port';
@@ -30,10 +28,6 @@ class LocalProxyState {
     this.isTesting = false,
     this.testMessage,
     this.testSucceeded,
-    this.agyByomPath,
-    this.isSyncing = false,
-    this.syncMessage,
-    this.syncSucceeded,
     this.errorMessage,
   });
 
@@ -46,14 +40,9 @@ class LocalProxyState {
   final bool isTesting;
   final String? testMessage;
   final bool? testSucceeded;
-  final String? agyByomPath;
-  final bool isSyncing;
-  final String? syncMessage;
-  final bool? syncSucceeded;
   final String? errorMessage;
 
   String get baseUrl => 'http://127.0.0.1:$port/v1';
-  bool get hasAgyByom => agyByomPath != null && agyByomPath!.isNotEmpty;
 
   LocalProxyState copyWith({
     int? port,
@@ -67,12 +56,6 @@ class LocalProxyState {
     String? testMessage,
     bool? testSucceeded,
     bool clearTestResult = false,
-    String? agyByomPath,
-    bool clearAgyByomPath = false,
-    bool? isSyncing,
-    String? syncMessage,
-    bool? syncSucceeded,
-    bool clearSyncResult = false,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -87,20 +70,12 @@ class LocalProxyState {
       testMessage: clearTestResult ? null : (testMessage ?? this.testMessage),
       testSucceeded:
           clearTestResult ? null : (testSucceeded ?? this.testSucceeded),
-      agyByomPath:
-          clearAgyByomPath ? null : (agyByomPath ?? this.agyByomPath),
-      isSyncing: isSyncing ?? this.isSyncing,
-      syncMessage: clearSyncResult ? null : (syncMessage ?? this.syncMessage),
-      syncSucceeded:
-          clearSyncResult ? null : (syncSucceeded ?? this.syncSucceeded),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
 }
 
 class LocalProxyController extends Notifier<LocalProxyState> {
-  static const ProxyClientSyncService _syncService = ProxyClientSyncService();
-
   LocalAiProxyServer? _server;
   late final SecureKeyRepository _secureKeyRepository;
   late final String _proxyKeyRef;
@@ -130,15 +105,12 @@ class LocalProxyController extends Notifier<LocalProxyState> {
       final bool requireAuth =
           preferences.getBool(_proxyRequireAuthPreference) ?? true;
       final String key = await _ensureProxyKey();
-      final String? agyByomPath = await _syncService.detectAgyByomExecutable();
 
       state = state.copyWith(
         port: _normalizePort(savedPort),
         proxyKey: key,
         autoStart: autoStart,
         requireAuth: requireAuth,
-        agyByomPath: agyByomPath,
-        clearAgyByomPath: agyByomPath == null,
         isLoading: false,
         clearError: true,
       );
@@ -266,7 +238,6 @@ class LocalProxyController extends Notifier<LocalProxyState> {
       proxyKey: generated,
       clearError: true,
       clearTestResult: true,
-      clearSyncResult: true,
     );
   }
 
@@ -331,89 +302,6 @@ class LocalProxyController extends Notifier<LocalProxyState> {
         ),
       );
     }
-  }
-
-  /// Re-checks whether `agy-byom` is installed on this desktop.
-  Future<void> refreshAgyByomStatus() async {
-    final String? path = await _syncService.detectAgyByomExecutable();
-    state = state.copyWith(
-      agyByomPath: path,
-      clearAgyByomPath: path == null,
-    );
-  }
-
-  /// Registers all configured provider models into `agy-byom` and syncs
-  /// Antigravity (and optionally VS Code).
-  Future<void> syncToAgyByom({
-    bool unlockOrchestrator = true,
-    bool syncVsCode = true,
-  }) async {
-    if (state.isSyncing) return;
-
-    state = state.copyWith(isSyncing: true, clearSyncResult: true);
-
-    if (!state.isRunning) {
-      await start();
-      if (!state.isRunning) {
-        state = state.copyWith(
-          isSyncing: false,
-          syncSucceeded: false,
-          syncMessage: state.errorMessage ??
-              'Start the local proxy before syncing to agy-byom.',
-        );
-        return;
-      }
-    }
-
-    final List<String> modelIds = await _collectNamespacedModelIds();
-    final String key = state.proxyKey ?? await _ensureProxyKey();
-    final ProxySyncResult result = await _syncService.syncToAgyByom(
-      baseUrl: state.baseUrl,
-      proxyKey: key,
-      modelIds: modelIds,
-      requireAuth: state.requireAuth,
-      unlockOrchestrator: unlockOrchestrator,
-      syncVsCode: syncVsCode,
-    );
-
-    state = state.copyWith(
-      isSyncing: false,
-      syncSucceeded: result.isSuccess,
-      syncMessage: result.message,
-    );
-  }
-
-  /// Asks `agy-byom` to restart Antigravity so newly synced models appear.
-  Future<void> restartAntigravity() async {
-    if (state.isSyncing) return;
-    state = state.copyWith(isSyncing: true, clearSyncResult: true);
-    final ProxySyncResult result = await _syncService.restartAntigravity();
-    state = state.copyWith(
-      isSyncing: false,
-      syncSucceeded: result.isSuccess,
-      syncMessage: result.message,
-    );
-  }
-
-  Future<List<String>> _collectNamespacedModelIds() async {
-    final ProviderRepository repo = ref.read(providerRepositoryProvider);
-    final List<AiProvider> providers = await repo.getAllProviders();
-    final List<String> ids = <String>[];
-    final Set<String> seen = <String>{};
-
-    for (final AiProvider provider in providers) {
-      final List<AiModel> models = await repo.getModelsForProvider(provider.id);
-      for (final AiModel model in models) {
-        final String raw = model.modelId.trim();
-        if (raw.isEmpty) continue;
-        final String namespaced =
-            LocalAiProxyServer.namespacedModelId(provider, raw);
-        if (seen.add(namespaced)) {
-          ids.add(namespaced);
-        }
-      }
-    }
-    return ids;
   }
 
   int _normalizePort(int port) {

@@ -322,7 +322,7 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     title: const Text('Local AI Proxy'),
                     subtitle: const Text(
-                      'Use your providers in VS Code, Codex, OpenCode, or Antigravity',
+                      'Use your providers in VS Code, Codex, OpenCode, and CLI tools',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

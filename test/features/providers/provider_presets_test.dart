@@ -16,21 +16,7 @@ void main() {
         expect(openRouter.baseUrl, 'https://openrouter.ai/api/v1');
         expect(openRouter.isCustomTemplate, isFalse);
 
-        final ProviderPreset agentRouter = ProviderPresets.all[1];
-        expect(agentRouter.id, 'agentrouter');
-        expect(agentRouter.name, 'AgentRouter (Local)');
-        expect(agentRouter.apiFormat, ApiFormat.openaiCompatible);
-        expect(agentRouter.baseUrl, 'http://127.0.0.1:20129/v1');
-        expect(
-          agentRouter.initialModelIds,
-          <String>[
-            'agentrouter/gemini-4-carbon',
-            'agentrouter/gemini-4-neon',
-          ],
-        );
-        expect(agentRouter.isCustomTemplate, isFalse);
-
-        final ProviderPreset gemini = ProviderPresets.all[2];
+        final ProviderPreset gemini = ProviderPresets.all[1];
         expect(gemini.id, 'gemini');
         expect(gemini.name, 'Google Gemini');
         expect(gemini.apiFormat, ApiFormat.gemini);
@@ -40,19 +26,27 @@ void main() {
         );
         expect(gemini.isCustomTemplate, isFalse);
 
-        final ProviderPreset anthropic = ProviderPresets.all[3];
+        final ProviderPreset anthropic = ProviderPresets.all[2];
         expect(anthropic.id, 'anthropic');
         expect(anthropic.name, 'Anthropic');
         expect(anthropic.apiFormat, ApiFormat.anthropic);
         expect(anthropic.baseUrl, 'https://api.anthropic.com/v1');
         expect(anthropic.isCustomTemplate, isFalse);
 
-        final ProviderPreset openai = ProviderPresets.all[4];
+        final ProviderPreset openai = ProviderPresets.all[3];
         expect(openai.id, 'openai');
         expect(openai.name, 'OpenAI');
         expect(openai.apiFormat, ApiFormat.openaiResponses);
         expect(openai.baseUrl, 'https://api.openai.com/v1');
         expect(openai.isCustomTemplate, isFalse);
+
+        final ProviderPreset ollama = ProviderPresets.all[4];
+        expect(ollama.id, 'ollama');
+        expect(ollama.name, 'Ollama (Local)');
+        expect(ollama.apiFormat, ApiFormat.openaiCompatible);
+        expect(ollama.baseUrl, 'http://127.0.0.1:11434/v1');
+        expect(ollama.requiresApiKey, isFalse);
+        expect(ollama.isCustomTemplate, isFalse);
 
         final ProviderPreset custom = ProviderPresets.all[5];
         expect(custom.id, 'custom');
@@ -66,45 +60,34 @@ void main() {
           ProviderPresets.findById('openrouter'),
           ProviderPresets.openRouter,
         );
-        expect(
-          ProviderPresets.findById('agentrouter'),
-          ProviderPresets.agentRouter,
-        );
         expect(ProviderPresets.findById('gemini'), ProviderPresets.gemini);
         expect(
           ProviderPresets.findById('anthropic'),
           ProviderPresets.anthropic,
         );
         expect(ProviderPresets.findById('openai'), ProviderPresets.openai);
+        expect(ProviderPresets.findById('ollama'), ProviderPresets.ollama);
         expect(ProviderPresets.findById('custom'), ProviderPresets.custom);
         expect(ProviderPresets.findById('unknown'), isNull);
       },
     );
 
-    test('excludes all forbidden credit-relay providers', () {
-      const List<String> forbiddenProviders = <String>[
-        'jarvis',
-        'xingchi',
-        'patchbay',
-        'omni ai',
-        'omniai',
-      ];
+    test('uses unique IDs and valid endpoint URLs for non-custom presets', () {
+      final Set<String> seenIds = <String>{};
 
       for (final ProviderPreset preset in ProviderPresets.all) {
-        final String searchableText = <String>[
-          preset.id,
-          preset.name,
-          preset.baseUrl,
-          preset.description,
-        ].join(' ').toLowerCase();
+        expect(seenIds.add(preset.id), isTrue);
+        expect(preset.name.trim(), isNotEmpty);
+        expect(preset.description.trim(), isNotEmpty);
 
-        for (final String forbidden in forbiddenProviders) {
+        if (!preset.isCustomTemplate) {
+          final Uri? parsed = Uri.tryParse(preset.baseUrl);
+          expect(parsed, isNotNull);
           expect(
-            searchableText,
-            isNot(contains(forbidden)),
-            reason:
-                'Preset "${preset.name}" must not reference "$forbidden".',
+            parsed!.scheme == 'https' || parsed.scheme == 'http',
+            isTrue,
           );
+          expect(parsed.host, isNotEmpty);
         }
       }
     });

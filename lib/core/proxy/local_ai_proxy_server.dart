@@ -15,8 +15,8 @@ import '../storage/secure_key_repository.dart';
 import 'proxy_protocol_codec.dart';
 
 /// Loopback-only (`127.0.0.1`) multi-protocol AI proxy server exposing all
-/// configured providers to desktop tools such as `agy-byom`, VS Code,
-/// Antigravity, Codex, and OpenCode.
+/// configured providers to desktop tools such as VS Code, Codex, OpenCode,
+/// and other OpenAI-compatible clients.
 ///
 /// Same-protocol routes (`chat -> openaiCompatible`, `responses ->
 /// openaiResponses`, `messages -> anthropic`) use lossless pass-through so

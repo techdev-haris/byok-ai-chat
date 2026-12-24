@@ -93,25 +93,6 @@ abstract final class ProviderPresets {
     requiresApiKey: true,
   );
 
-  /// Local AgentRouter model catalog exposed by the configured agy-byom/Kilo
-  /// gateway on this desktop. The URL is editable in the provider form.
-  static const ProviderPreset agentRouter = ProviderPreset(
-    id: 'agentrouter',
-    name: 'AgentRouter (Local)',
-    baseUrl: 'http://127.0.0.1:20129/v1',
-    apiFormat: ApiFormat.openaiCompatible,
-    description:
-        'Use the local agy-byom/Kilo gateway. Enter its local Bearer key; '
-        'the URL is editable if your gateway uses another port. Adds '
-        'gemini-4-carbon and gemini-4-neon automatically.',
-    apiKeyHint: 'Local proxy Bearer key',
-    requiresApiKey: true,
-    initialModelIds: <String>[
-      'agentrouter/gemini-4-carbon',
-      'agentrouter/gemini-4-neon',
-    ],
-  );
-
   static const ProviderPreset anthropic = ProviderPreset(
     id: 'anthropic',
     name: 'Anthropic',
@@ -132,6 +113,17 @@ abstract final class ProviderPresets {
     requiresApiKey: true,
   );
 
+  static const ProviderPreset ollama = ProviderPreset(
+    id: 'ollama',
+    name: 'Ollama (Local)',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    apiFormat: ApiFormat.openaiCompatible,
+    description:
+        'Local Ollama server running on this machine (no API key required)',
+    apiKeyHint: 'Optional for local Ollama',
+    requiresApiKey: false,
+  );
+
   static const ProviderPreset custom = ProviderPreset(
     id: 'custom',
     name: 'Custom',
@@ -147,10 +139,10 @@ abstract final class ProviderPresets {
   /// All curated presets in display order.
   static const List<ProviderPreset> all = <ProviderPreset>[
     openRouter,
-    agentRouter,
     gemini,
     anthropic,
     openai,
+    ollama,
     custom,
   ];
 

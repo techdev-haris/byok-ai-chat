@@ -398,10 +398,10 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
   IconData _presetIcon(ProviderPreset preset) {
     return switch (preset.id) {
       'openrouter' => Icons.alt_route_outlined,
-      'agentrouter' => Icons.router_outlined,
       'gemini' => Icons.auto_awesome_outlined,
       'anthropic' => Icons.psychology_outlined,
       'openai' => Icons.bolt_outlined,
+      'ollama' => Icons.terminal_outlined,
       'custom' => Icons.tune_outlined,
       _ => Icons.dns_outlined,
     };
